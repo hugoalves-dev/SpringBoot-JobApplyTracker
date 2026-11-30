@@ -425,6 +425,6 @@ class McpApplicationToolsTest {
                 null,
                 false, null,
                 null, null, null, null, null,
-                false, 0, null, null);
+                false, 0, null, null, null, null, null, null);
     }
 }

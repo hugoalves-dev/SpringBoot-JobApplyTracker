@@ -69,5 +69,17 @@ public record ApplicationResponse(
         LocalDateTime createdAt,
         @Schema(description = "Last update timestamp", example = "2024-06-05T12:30:00")
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        @Schema(description = "Funnel stage derived from the legacy status; null while the mapping needs review",
+                example = "ASSESSMENT",
+                allowableValues = {"DRAFT", "APPLIED", "RECRUITER_SCREEN", "HIRING_MANAGER", "ASSESSMENT", "INTERVIEW", "OFFER"})
+        String stage,
+        @Schema(description = "Closing outcome, independent of stage and archival", example = "REJECTED",
+                allowableValues = {"HIRED", "REJECTED", "ROLE_CANCELLED", "WITHDREW"})
+        String outcome,
+        @Schema(description = "Who the next move is waiting on", example = "COMPANY", allowableValues = {"COMPANY", "CANDIDATE"})
+        String waitingOn,
+        @Schema(description = "MAPPED when stage/outcome were derived deterministically, NEEDS_REVIEW when the legacy status is ambiguous",
+                example = "MAPPED", allowableValues = {"MAPPED", "NEEDS_REVIEW"})
+        String statusMigration
 ) {}

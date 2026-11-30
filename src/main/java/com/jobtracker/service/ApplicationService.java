@@ -9,6 +9,7 @@ import com.jobtracker.mapper.ApplicationMapper;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.ApplicationSpecifications;
 import com.jobtracker.repository.ApplicationStatusRepository;
+import com.jobtracker.service.status.LegacyStatusMapper;
 import com.jobtracker.repository.InterviewEventRepository;
 import com.jobtracker.util.SecurityUtils;
 import io.micrometer.tracing.Span;
@@ -354,6 +355,7 @@ public class ApplicationService {
             app.setApplicationDate(null);
             app.setToSendLater(true);
         }
+        LegacyStatusMapper.apply(app);
     }
 
     private static boolean isRejectedOrGhosting(String status) {

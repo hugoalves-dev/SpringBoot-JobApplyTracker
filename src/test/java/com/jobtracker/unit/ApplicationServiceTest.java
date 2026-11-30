@@ -3,6 +3,10 @@ package com.jobtracker.unit;
 import com.jobtracker.dto.application.*;
 import com.jobtracker.entity.JobApplication;
 import com.jobtracker.entity.User;
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.StatusMigrationState;
+import org.mockito.ArgumentCaptor;
 import com.jobtracker.exception.BadRequestException;
 import com.jobtracker.exception.ResourceNotFoundException;
 import com.jobtracker.mapper.ApplicationMapper;
@@ -344,6 +348,49 @@ class ApplicationServiceTest {
     }
 
     @Test
+    void create_dualWritesTheDerivedStage() {
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(applicationStatusRepository.existsByName("RH")).thenReturn(true);
+        when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        applicationService.create(buildRequest());
+
+        ArgumentCaptor<JobApplication> saved = ArgumentCaptor.forClass(JobApplication.class);
+        verify(applicationRepository).save(saved.capture());
+        assertThat(saved.getValue().getStage()).isEqualTo(ApplicationStage.APPLIED);
+        assertThat(saved.getValue().getLegacyStatus()).isEqualTo("RH");
+        assertThat(saved.getValue().getStatusMigration()).isEqualTo(StatusMigrationState.MAPPED);
+    }
+
+    @Test
+    void updateStatus_rejectionKeepsTheLastStageAsOutcome() {
+        app.setStatus("Technical Test");
+        when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
+        when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
+        when(applicationStatusRepository.existsByName("Rejected")).thenReturn(true);
+        when(applicationRepository.save(app)).thenReturn(app);
+
+        applicationService.updateStatus(APP_UUID, new UpdateStatusRequest("Rejected"));
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.ASSESSMENT);
+        assertThat(app.getOutcome()).isEqualTo(ApplicationOutcome.REJECTED);
+        assertThat(app.getLegacyStatus()).isEqualTo("Rejected");
+    }
+
+    @Test
+    void patch_clearingStatus_dualWritesDraft() {
+        stubPatchLookup();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setStatus(null);
+
+        applicationService.patch(APP_UUID, request);
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.DRAFT);
+        assertThat(app.getOutcome()).isNull();
+        assertThat(app.getStatusMigration()).isEqualTo(StatusMigrationState.MAPPED);
+    }
+
+    @Test
     void patch_applicationDateOnly_keepsStatusWithoutRevalidatingIt() {
         LocalDate newDate = LocalDate.now().minusDays(5);
         stubPatchLookup();
@@ -605,6 +652,6 @@ class ApplicationServiceTest {
         return new ApplicationResponse(id, "Software Engineer", "Recruiter", "HR",
                 "https://example.com/job", LocalDate.now(), false, false, null, "RH", null,
                 false, LocalDateTime.now(), "Follow up this week", null, false, null, null, null, null, null, null,
-                false, 0, LocalDateTime.now(), LocalDateTime.now());
+                false, 0, LocalDateTime.now(), LocalDateTime.now(), null, null, null, null);
     }
 }

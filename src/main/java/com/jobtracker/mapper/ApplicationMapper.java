@@ -34,7 +34,15 @@ public class ApplicationMapper {
             app.isToSendLater(),
             app.getInterviewCount(),
             app.getCreatedAt(),
-            app.getUpdatedAt()
+            app.getUpdatedAt(),
+            name(app.getStage()),
+            name(app.getOutcome()),
+            name(app.getWaitingOn()),
+            name(app.getStatusMigration())
         );
+    }
+
+    private static String name(Enum<?> value) {
+        return value == null ? null : value.name();
     }
 }

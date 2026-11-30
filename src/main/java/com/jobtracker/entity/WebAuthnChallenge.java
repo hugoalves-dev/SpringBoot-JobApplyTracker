@@ -27,8 +27,7 @@ public class WebAuthnChallenge {
     @Column(name = "type", nullable = false, length = 32)
     private WebAuthnChallengeType type;
 
-    @Lob
-    @Column(name = "request_json", nullable = false, columnDefinition="TEXT")
+    @Column(name = "request_json", nullable = false, columnDefinition = "TEXT")
     private String requestJson;
 
     @Column(name = "challenge", nullable = false, length = 512)

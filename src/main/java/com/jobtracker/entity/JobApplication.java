@@ -5,6 +5,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.StatusMigrationState;
+import com.jobtracker.entity.enums.WaitingOn;
 import org.hibernate.annotations.UuidGenerator;
 
 @Entity
@@ -53,6 +57,25 @@ public class JobApplication {
 
     @Column(name = "previous_status", nullable = true, length = 100, columnDefinition = "varchar(100)")
     private String previousStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "stage", length = 32)
+    private ApplicationStage stage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "outcome", length = 32)
+    private ApplicationOutcome outcome;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "waiting_on", length = 16)
+    private WaitingOn waitingOn;
+
+    @Column(name = "legacy_status", length = 100)
+    private String legacyStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_migration", length = 16)
+    private StatusMigrationState statusMigration;
 
     @Column(name = "to_send_later", nullable = false)
     private boolean toSendLater;
@@ -170,6 +193,21 @@ public class JobApplication {
 
     public String getPreviousStatus() { return previousStatus; }
     public void setPreviousStatus(String previousStatus) { this.previousStatus = previousStatus; }
+
+    public ApplicationStage getStage() { return stage; }
+    public void setStage(ApplicationStage stage) { this.stage = stage; }
+
+    public ApplicationOutcome getOutcome() { return outcome; }
+    public void setOutcome(ApplicationOutcome outcome) { this.outcome = outcome; }
+
+    public WaitingOn getWaitingOn() { return waitingOn; }
+    public void setWaitingOn(WaitingOn waitingOn) { this.waitingOn = waitingOn; }
+
+    public String getLegacyStatus() { return legacyStatus; }
+    public void setLegacyStatus(String legacyStatus) { this.legacyStatus = legacyStatus; }
+
+    public StatusMigrationState getStatusMigration() { return statusMigration; }
+    public void setStatusMigration(StatusMigrationState statusMigration) { this.statusMigration = statusMigration; }
 
     public boolean isToSendLater() { return toSendLater; }
     public void setToSendLater(boolean toSendLater) { this.toSendLater = toSendLater; }

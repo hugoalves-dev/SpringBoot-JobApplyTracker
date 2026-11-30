@@ -6,7 +6,9 @@ import com.jobtracker.entity.JobApplication;
 import com.jobtracker.exception.ResourceNotFoundException;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.assistant.AssistantApplicationQueryRepository;
+import com.jobtracker.repository.assistant.AssistantApplicationQueryRepository.AggregateRow;
 import com.jobtracker.repository.assistant.AssistantApplicationQueryRepository.ProfileMatchRow;
+import com.jobtracker.service.assistant.ApplicationAggregation.GroupBy;
 import com.jobtracker.repository.semantic.SemanticEmbeddingRepository;
 import com.jobtracker.repository.semantic.SemanticEmbeddingRepository.ProfileDocument;
 import com.jobtracker.config.SemanticSearchProperties;
@@ -24,10 +26,16 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+
+import static com.jobtracker.repository.assistant.AssistantApplicationQueryRepository.statusLabel;
 
 @Service
 @Transactional(readOnly = true)
@@ -165,6 +173,43 @@ public class AssistantApplicationQueryService {
             LocalDate from, LocalDate to, boolean archived, boolean oldestFirst, Integer limit) {
         return queries.timeline(userId, organization, status, from, to, archived, oldestFirst,
                 properties.clampLimit(limit));
+    }
+
+    public ApplicationAggregation aggregate(UUID userId, GroupBy groupBy, Collection<String> statuses,
+                                            String organization, ApplicationPeriod.Relative relative,
+                                            LocalDate from, LocalDate to, Boolean archived, Integer limit) {
+        GroupBy grouping = groupBy == null ? GroupBy.ORGANIZATION : groupBy;
+        ApplicationPeriod period = ApplicationPeriod.resolve(relative, from, to,
+                LocalDate.now(properties.getTimeZone()), properties.getTimeZone());
+        List<String> keys = statuses == null ? List.of() : statuses.stream()
+                .map(AssistantApplicationQueryRepository::statusKey).filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)).stream().toList();
+        int resultLimit = properties.clampLimit(limit);
+        List<AggregateRow> rows = queries.aggregate(userId, grouping, keys, organization, period.from(),
+                period.to(), archived, resultLimit);
+
+        boolean truncated = rows.size() > resultLimit;
+        List<AggregateRow> kept = truncated ? rows.subList(0, resultLimit) : rows;
+        boolean tieAtCutoff = truncated && rows.get(resultLimit).rank() == rows.get(resultLimit - 1).rank();
+        List<ApplicationAggregation.Group> groups = new ArrayList<>();
+        for (AggregateRow row : kept) {
+            groups.add(new ApplicationAggregation.Group(row.rank(), row.organization(),
+                    row.status(), statusLabel(row.status()), row.applications()));
+        }
+        long total = rows.isEmpty() ? 0 : rows.getFirst().totalApplications();
+        int totalGroups = rows.isEmpty() ? 0 : rows.getFirst().totalGroups();
+        return new ApplicationAggregation(grouping.name(), period, "APPLICATION_DATE", "CURRENT_STATUS",
+                keys.stream().map(AssistantApplicationQueryRepository::statusLabel).toList(),
+                archived == null ? "ALL" : archived ? "ARCHIVED_ONLY" : "ACTIVE_ONLY",
+                total, totalGroups, groups, truncated, tieAtCutoff, aggregationNote(groups, tieAtCutoff));
+    }
+
+    private static String aggregationNote(List<ApplicationAggregation.Group> groups, boolean tieAtCutoff) {
+        if (groups.isEmpty()) return "No applications match these filters.";
+        long leaders = groups.stream().filter(g -> g.rank() == 1).count();
+        String note = leaders > 1 ? leaders + " groups are tied for first place." : "";
+        if (tieAtCutoff) note = (note + " More groups share the last listed rank; raise limit to see them.").strip();
+        return note.isEmpty() ? null : note;
     }
 
     private String optionalQuery(String query) {

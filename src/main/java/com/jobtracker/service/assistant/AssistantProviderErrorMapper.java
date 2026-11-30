@@ -6,6 +6,7 @@ import com.jobtracker.dto.assistant.AssistantErrorPayload;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -16,6 +17,22 @@ public class AssistantProviderErrorMapper {
     );
 
     public AssistantErrorPayload map(Throwable error) {
+        if (findCause(error, IncompleteToolCallException.class) != null) {
+            return new AssistantErrorPayload(
+                    "RESPONSE_INCOMPLETE",
+                    "The assistant could not finish this answer. Try again or ask a narrower question.",
+                    null
+            );
+        }
+
+        if (findCause(error, TimeoutException.class) != null) {
+            return new AssistantErrorPayload(
+                    "TIMEOUT",
+                    "The assistant took too long to answer. Please try again.",
+                    null
+            );
+        }
+
         ApiException apiException = findApiException(error);
         if (apiException != null && isRateLimited(apiException)) {
             return new AssistantErrorPayload(
@@ -38,6 +55,15 @@ public class AssistantProviderErrorMapper {
                 "Assistant provider is unavailable",
                 null
         );
+    }
+
+    private static <T extends Throwable> T findCause(Throwable error, Class<T> type) {
+        Throwable current = error;
+        while (current != null) {
+            if (type.isInstance(current)) return type.cast(current);
+            current = current.getCause();
+        }
+        return null;
     }
 
     private boolean hasOpenRouterRateLimit(Throwable error) {

@@ -64,7 +64,20 @@ public class AssistantTools {
         return queries.get(userId, input.applicationId());
     }
 
-    @Tool(description = "Count applications and interviews using explicit filters. Prefer this for aggregate questions.")
+    @Tool(description = "Rank and count the authenticated user's applications grouped by company (organization) "
+            + "and/or status, computed in the database. Use this first for rankings, totals per company or status, "
+            + "distributions and 'which company ... the most' questions, e.g. companies with the most Ghosting this "
+            + "year. Status is the CURRENT status and periods filter by application date. Groups with the same rank "
+            + "are tied. Never fetch timelines or search results to count by hand.")
+    public ApplicationAggregation aggregateApplications(AggregateInput input) {
+        consumeToolCall();
+        sources.add("APPLICATION_AGGREGATION");
+        return queries.aggregate(userId, input.groupBy(), input.statuses(), input.organization(), input.period(),
+                input.applicationDateFrom(), input.applicationDateTo(), input.archived(), input.limit());
+    }
+
+    @Tool(description = "Count applications and interviews for a single filter combination. For counts per company "
+            + "or per status use aggregateApplications.")
     public ApplicationStats getApplicationStats(StatsInput input) {
         consumeToolCall();
         sources.add("APPLICATION_STATS");
@@ -72,7 +85,8 @@ public class AssistantTools {
                 input.applicationDateFrom(), input.applicationDateTo(), input.archived());
     }
 
-    @Tool(description = "Get a bounded deterministic chronological list of the user's applications.")
+    @Tool(description = "Get a bounded chronological list of individual applications, for the details or history "
+            + "of specific applications. Not for counting or ranking: use aggregateApplications for that.")
     public List<AssistantApplicationView> getApplicationTimeline(TimelineInput input) {
         consumeToolCall();
         sources.add("APPLICATION_TIMELINE");
@@ -118,6 +132,15 @@ public class AssistantTools {
             @ToolParam(description = "Optional inclusive application date upper bound.", required = false) LocalDate applicationDateTo,
             boolean archived,
             @ToolParam(description = "Optional result limit.", required = false) Integer limit) {}
+    public record AggregateInput(
+            @ToolParam(description = "ORGANIZATION (default), STATUS or ORGANIZATION_AND_STATUS.", required = false) ApplicationAggregation.GroupBy groupBy,
+            @ToolParam(description = "Optional statuses to include, e.g. [\"Ghosting\"]. Accepts status codes or display names.", required = false) List<String> statuses,
+            @ToolParam(description = "Optional exact organization filter.", required = false) String organization,
+            @ToolParam(description = "Optional relative period resolved in the user's time zone, e.g. THIS_YEAR. Ignored when an explicit date bound is given.", required = false) ApplicationPeriod.Relative period,
+            @ToolParam(description = "Optional inclusive application date lower bound.", required = false) LocalDate applicationDateFrom,
+            @ToolParam(description = "Optional inclusive application date upper bound.", required = false) LocalDate applicationDateTo,
+            @ToolParam(description = "Omit to include archived and active applications; true for archived only; false for active only.", required = false) Boolean archived,
+            @ToolParam(description = "Optional maximum number of groups.", required = false) Integer limit) {}
     public record GetInput(UUID applicationId) {}
     public record StatsInput(String query, String organization, String status, String platform,
                              LocalDate applicationDateFrom, LocalDate applicationDateTo,

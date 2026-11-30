@@ -15,13 +15,16 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.Disposable;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Tag(name = "Assistant", description = "Read-only Ask ApplyWell assistant")
 @RestController
 @RequestMapping("/api/v1/assistant")
 public class AssistantController {
+    private static final Duration EMITTER_GRACE = Duration.ofSeconds(5);
     private final AssistantService assistant;
     private final AssistantProperties properties;
     private final AssistantProviderErrorMapper errorMapper;
@@ -37,11 +40,16 @@ public class AssistantController {
     @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter chat(@Valid @RequestBody AssistantChatRequest request) {
         AssistantStream stream = assistant.stream(request.conversationId(), request.message());
-        SseEmitter emitter = new SseEmitter(properties.getStreamTimeout().toMillis());
+        // The service enforces streamTimeout and emits a terminal error; this grace only backs it up.
+        SseEmitter emitter = new SseEmitter(properties.getStreamTimeout().plus(EMITTER_GRACE).toMillis());
         AtomicReference<Disposable> subscription = new AtomicReference<>();
 
         emitter.onCompletion(() -> dispose(subscription));
-        emitter.onTimeout(() -> dispose(subscription));
+        emitter.onTimeout(() -> {
+            dispose(subscription);
+            send(emitter, "error", errorMapper.map(new TimeoutException("Assistant stream timed out")));
+            emitter.complete();
+        });
         emitter.onError(error -> dispose(subscription));
 
         subscription.set(stream.content().subscribe(
@@ -68,6 +76,8 @@ public class AssistantController {
             emitter.send(SseEmitter.event().name(event).data(data));
         } catch (IOException ex) {
             emitter.completeWithError(ex);
+        } catch (IllegalStateException alreadyCompleted) {
+            // The client disconnected or the emitter timed out first; nothing left to deliver.
         }
     }
 

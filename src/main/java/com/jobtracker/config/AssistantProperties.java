@@ -14,7 +14,9 @@ public class AssistantProperties {
     private int maxSearchResults = 20;
     private int memoryMaxMessages = 20;
     private Duration streamTimeout = Duration.ofSeconds(60);
-    private int maxOutputTokens = 1024;
+    private int maxOutputTokens = 4096;
+    private int retryMaxOutputTokens = 8192;
+    private ZoneId timeZone = ZoneId.of("America/Sao_Paulo");
     private int maxToolCalls = 8;
     private final Quota quota = new Quota();
 
@@ -32,6 +34,10 @@ public class AssistantProperties {
     public void setStreamTimeout(Duration value) { this.streamTimeout = value; }
     public int getMaxOutputTokens() { return maxOutputTokens; }
     public void setMaxOutputTokens(int value) { this.maxOutputTokens = value; }
+    public int getRetryMaxOutputTokens() { return retryMaxOutputTokens; }
+    public void setRetryMaxOutputTokens(int value) { this.retryMaxOutputTokens = value; }
+    public ZoneId getTimeZone() { return timeZone; }
+    public void setTimeZone(ZoneId value) { this.timeZone = value; }
     public int getMaxToolCalls() { return maxToolCalls; }
     public void setMaxToolCalls(int value) { this.maxToolCalls = value; }
     public Quota getQuota() { return quota; }

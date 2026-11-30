@@ -1,13 +1,21 @@
 package com.jobtracker.repository.assistant;
 
 import com.jobtracker.dto.assistant.AssistantApplicationView;
+import com.jobtracker.entity.enums.ApplicationStatus;
+import com.jobtracker.service.assistant.ApplicationAggregation.GroupBy;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Repository
 public class AssistantApplicationQueryRepository {
@@ -18,6 +26,11 @@ public class AssistantApplicationQueryRepository {
             """;
     private static final String MATCH = "assistant_search_vector @@ websearch_to_tsquery('simple', :query)";
     private static final String RANK = "ts_rank(assistant_search_vector, websearch_to_tsquery('simple', :query))";
+
+    /** Status values are stored either as enum names or display names; legacy rows may use "Rejected". */
+    private static final Map<String, ApplicationStatus> STATUS_ALIASES = statusAliases();
+    private static final String CANONICAL_STATUS = canonicalStatusSql();
+    private static final String ORGANIZATION_KEY = "LOWER(NULLIF(TRIM(organization), ''))";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -149,6 +162,98 @@ public class AssistantApplicationQueryRepository {
                 rs.getString("full_note")));
     }
 
+    /**
+     * Counts distinct applications per organization and/or canonical status entirely in SQL. Fetches
+     * {@code limit + 1} groups so the caller can tell whether the cut-off splits a tie. Window totals are
+     * computed over every group, before the LIMIT.
+     */
+    public List<AggregateRow> aggregate(UUID userId, GroupBy groupBy, Collection<String> statusKeys,
+                                        String organization, LocalDate from, LocalDate to, Boolean archived,
+                                        int limit) {
+        boolean byOrganization = groupBy != GroupBy.STATUS;
+        boolean byStatus = groupBy != GroupBy.ORGANIZATION;
+        StringBuilder select = new StringBuilder("SELECT ");
+        StringBuilder group = new StringBuilder();
+        StringBuilder order = new StringBuilder();
+        if (byOrganization) {
+            // Most common spelling; byte order breaks ties so the label never depends on the DB collation.
+            select.append("MODE() WITHIN GROUP (ORDER BY NULLIF(TRIM(organization), '') COLLATE \"C\") AS organization, ");
+            group.append(ORGANIZATION_KEY);
+            order.append(", ").append(ORGANIZATION_KEY).append(" ASC NULLS LAST");
+        } else {
+            select.append("NULL AS organization, ");
+        }
+        if (byStatus) {
+            select.append(CANONICAL_STATUS).append(" AS status, ");
+            if (!group.isEmpty()) group.append(", ");
+            group.append(CANONICAL_STATUS);
+            order.append(", ").append(CANONICAL_STATUS).append(" ASC NULLS LAST");
+        } else {
+            select.append("NULL AS status, ");
+        }
+        select.append("""
+                COUNT(DISTINCT id) AS applications,
+                       DENSE_RANK() OVER (ORDER BY COUNT(DISTINCT id) DESC) AS rnk,
+                       COUNT(*) OVER () AS total_groups,
+                       SUM(COUNT(DISTINCT id)) OVER () AS total_applications
+                FROM job_applications WHERE user_id = :userId
+                """);
+        MapSqlParameterSource p = new MapSqlParameterSource()
+                .addValue("userId", userId).addValue("organization", organization)
+                .addValue("from", from).addValue("to", to).addValue("archived", archived)
+                .addValue("statusKeys", statusKeys).addValue("limit", limit + 1);
+        if (archived != null) select.append(" AND archived = :archived");
+        if (organization != null && !organization.isBlank()) {
+            select.append(" AND LOWER(TRIM(organization)) = LOWER(TRIM(:organization))");
+        }
+        if (statusKeys != null && !statusKeys.isEmpty()) {
+            select.append(" AND LOWER(").append(CANONICAL_STATUS).append(") IN (:statusKeys)");
+        }
+        if (from != null) select.append(" AND application_date >= :from");
+        if (to != null) select.append(" AND application_date <= :to");
+        select.append(" GROUP BY ").append(group)
+                .append(" ORDER BY applications DESC").append(order).append(" LIMIT :limit");
+        return jdbc.query(select.toString(), p, (rs, row) -> new AggregateRow(
+                rs.getString("organization"), rs.getString("status"), rs.getLong("applications"),
+                rs.getInt("rnk"), rs.getInt("total_groups"), rs.getLong("total_applications")));
+    }
+
+    /** Maps a user/model-supplied status (code, display name or legacy alias) to its lower-cased canonical key. */
+    public static String statusKey(String status) {
+        if (status == null || status.isBlank()) return null;
+        ApplicationStatus known = STATUS_ALIASES.get(status.trim().toLowerCase(Locale.ROOT));
+        return known == null ? status.trim().toLowerCase(Locale.ROOT) : known.name().toLowerCase(Locale.ROOT);
+    }
+
+    public static String statusLabel(String canonical) {
+        if (canonical == null) return null;
+        ApplicationStatus known = STATUS_ALIASES.get(canonical.toLowerCase(Locale.ROOT));
+        return known == null ? canonical : known.getDisplayName();
+    }
+
+    private static Map<String, ApplicationStatus> statusAliases() {
+        Map<String, ApplicationStatus> aliases = new LinkedHashMap<>();
+        for (ApplicationStatus status : ApplicationStatus.values()) {
+            aliases.put(status.name().toLowerCase(Locale.ROOT), status);
+            aliases.put(status.getDisplayName().toLowerCase(Locale.ROOT), status);
+        }
+        aliases.put("rejected", ApplicationStatus.REJEITADO);
+        return Map.copyOf(aliases);
+    }
+
+    /** Built from the enum only, never from input, so inlining the literals is safe. */
+    private static String canonicalStatusSql() {
+        Map<ApplicationStatus, List<String>> byStatus = STATUS_ALIASES.entrySet().stream()
+                .collect(Collectors.groupingBy(Map.Entry::getValue, LinkedHashMap::new,
+                        Collectors.mapping(Map.Entry::getKey, Collectors.toList())));
+        String branches = Arrays.stream(ApplicationStatus.values())
+                .map(status -> "WHEN LOWER(TRIM(status)) IN (" + byStatus.get(status).stream().sorted()
+                        .map(alias -> "'" + alias.replace("'", "''") + "'").collect(Collectors.joining(", "))
+                        + ") THEN '" + status.name() + "'")
+                .collect(Collectors.joining(" "));
+        return "(CASE " + branches + " ELSE NULLIF(TRIM(status), '') END)";
+    }
+
     /** ts_rank returns PostgreSQL {@code real}, which the driver maps to Float, not Double. */
     private static Double relevance(java.sql.ResultSet rs) throws java.sql.SQLException {
         Object value = rs.getObject("relevance");
@@ -190,4 +295,7 @@ public class AssistantApplicationQueryRepository {
     public record ApplicationStats(long applications, long interviews) {}
 
     public record ProfileMatchRow(AssistantApplicationView application, String fullNote) {}
+
+    public record AggregateRow(String organization, String status, long applications, int rank,
+                               int totalGroups, long totalApplications) {}
 }

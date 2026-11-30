@@ -4,6 +4,8 @@ import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -19,7 +21,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
+import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -147,6 +151,28 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleNotReadable(HttpMessageNotReadableException ex) {
         log.warn("event=MALFORMED_REQUEST_BODY message={}", ex.getMessage());
         return buildResponse(HttpStatus.BAD_REQUEST, "Malformed or unreadable request body");
+    }
+
+    /**
+     * JDBC drivers embed column values in their messages (e.g. "Bad value for type long : <value>"),
+     * which can be credentials, challenges or personal data. Log types, SQLState and origin only;
+     * the MDC traceId correlates the request.
+     */
+    @ExceptionHandler(value = DataAccessException.class, produces = {
+            MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+            MediaType.APPLICATION_JSON_VALUE
+    })
+    public ResponseEntity<Map<String, Object>> handleDataAccess(DataAccessException ex) {
+        Throwable root = NestedExceptionUtils.getMostSpecificCause(ex);
+        String sqlState = root instanceof SQLException sql ? sql.getSQLState() : null;
+        String origin = Arrays.stream(ex.getStackTrace())
+                .filter(frame -> frame.getClassName().startsWith("com.jobtracker."))
+                .findFirst()
+                .map(StackTraceElement::toString)
+                .orElse("unknown");
+        log.error("event=DATA_ACCESS_ERROR exception={} rootCause={} sqlState={} origin={}",
+                ex.getClass().getName(), root.getClass().getName(), sqlState, origin);
+        return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
     }
 
     @ExceptionHandler(value = Exception.class, produces = {

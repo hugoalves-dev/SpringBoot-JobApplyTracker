@@ -228,7 +228,7 @@ public class PasskeyAuthService {
     }
 
     private WebAuthnChallenge persistChallenge(User user, WebAuthnChallengeType type, String requestJson, String challengeValue) {
-        webAuthnChallengeRepository.deleteAllByExpiresAtBefore(LocalDateTime.now());
+        webAuthnChallengeRepository.deleteExpiredBefore(LocalDateTime.now());
         WebAuthnChallenge challenge = new WebAuthnChallenge();
         challenge.setUser(user);
         challenge.setType(type);

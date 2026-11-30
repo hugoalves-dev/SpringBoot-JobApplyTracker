@@ -34,7 +34,7 @@
 - Create: `src/main/java/com/jobtracker/entity/enums/ApplicationStage.java`, `ApplicationOutcome.java`, `WaitingOn.java`, `StatusMigrationState.java`
 - Create: `src/main/resources/db/migration/postgresql/V40__add_application_stage_outcome.sql`
 - Modify: `src/main/java/com/jobtracker/entity/JobApplication.java` (fields + getters/setters)
-- Delete: `src/main/java/com/jobtracker/entity/enums/ApplicationStatus.java` (unused)
+- Keep: `entity/enums/ApplicationStatus.java` — since #119 the assistant query repository uses it for status aliases.
 
 **Interfaces — Produces:** `JobApplication#get/setStage(ApplicationStage)`, `get/setOutcome(ApplicationOutcome)`, `get/setWaitingOn(WaitingOn)`, `get/setLegacyStatus(String)`, `get/setStatusMigration(StatusMigrationState)`; all `@Enumerated(STRING)`, nullable.
 

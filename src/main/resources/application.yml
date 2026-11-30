@@ -124,7 +124,12 @@ app:
     max-search-results: ${APP_ASSISTANT_MAX_SEARCH_RESULTS:20}
     stream-timeout: ${APP_ASSISTANT_STREAM_TIMEOUT:60s}
     # Applied to every provider through Spring AI's portable ChatOptions; 0 keeps the provider default.
-    max-output-tokens: ${APP_ASSISTANT_MAX_OUTPUT_TOKENS:1024}
+    # Too low a value truncates tool-call arguments mid-JSON (finish_reason=length).
+    max-output-tokens: ${APP_ASSISTANT_MAX_OUTPUT_TOKENS:4096}
+    # Budget for the single retry after a truncated tool call. Keep within the model's output limit.
+    retry-max-output-tokens: ${APP_ASSISTANT_RETRY_MAX_OUTPUT_TOKENS:8192}
+    # "Today" for the model and relative periods such as THIS_YEAR. Users have no stored zone yet.
+    time-zone: ${APP_ASSISTANT_TIME_ZONE:America/Sao_Paulo}
     # Each tool call is an extra provider round-trip; 0 means unlimited.
     max-tool-calls: ${APP_ASSISTANT_MAX_TOOL_CALLS:8}
     # Enforced before any ChatModel call, regardless of provider. A limit of 0 disables that check.

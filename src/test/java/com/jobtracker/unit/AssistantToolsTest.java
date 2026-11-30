@@ -56,4 +56,18 @@ class AssistantToolsTest {
         verify(dashboard, times(2)).getSummary(any());
         assertThat(tools.toolCalls()).isEqualTo(3);
     }
+
+    @Test
+    void aggregationToolBindsTheAuthenticatedUserAndPassesFiltersThrough() {
+        UUID userId = UUID.randomUUID();
+        AssistantApplicationQueryService queries = mock(AssistantApplicationQueryService.class);
+        AssistantTools tools = new AssistantTools(userId, queries, mock(DashboardService.class));
+
+        tools.aggregateApplications(new AssistantTools.AggregateInput(null, java.util.List.of("Ghosting"), null,
+                com.jobtracker.service.assistant.ApplicationPeriod.Relative.THIS_YEAR, null, null, null, 5));
+
+        verify(queries).aggregate(userId, null, java.util.List.of("Ghosting"), null,
+                com.jobtracker.service.assistant.ApplicationPeriod.Relative.THIS_YEAR, null, null, null, 5);
+        assertThat(tools.sources()).containsExactly("APPLICATION_AGGREGATION");
+    }
 }

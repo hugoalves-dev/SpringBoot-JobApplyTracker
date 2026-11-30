@@ -70,6 +70,31 @@ class AssistantControllerTest {
     }
 
     @Test
+    void timeoutEndsTheStreamWithATerminalErrorEvent() throws Exception {
+        AssistantService assistant = mock(AssistantService.class);
+        when(assistant.stream(any(UUID.class), eq("hello"))).thenReturn(new AssistantStream(
+                Flux.concat(Flux.just("partial"), Flux.error(new java.util.concurrent.TimeoutException())), Set::of));
+
+        MockMvc mockMvc = standaloneSetup(new AssistantController(assistant, new AssistantProperties(),
+                new AssistantProviderErrorMapper())).build();
+
+        MvcResult result = mockMvc.perform(post("/api/v1/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("""
+                                {"conversationId": "5c970c0e-d6b9-4e3c-8120-f8d496d654a5", "message": "hello"}
+                                """))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        result.getAsyncResult(1_000);
+        String body = result.getResponse().getContentAsString();
+
+        assertThat(body).contains("event:token").contains("event:error").contains("\"code\":\"TIMEOUT\"")
+                .doesNotContain("event:complete").doesNotContain("Exception");
+    }
+
+    @Test
     void quotaRejectionReturnsStructured429BeforeOpeningTheStream() throws Exception {
         AssistantService assistant = mock(AssistantService.class);
         Instant resetAt = Instant.parse("2026-11-23T03:00:00Z");

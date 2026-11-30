@@ -10,10 +10,23 @@ import org.springframework.ai.mcp.annotation.McpResource;
 import org.springframework.ai.mcp.annotation.McpResource.McpAnnotations;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
+
 @Service
 public class McpApplicationStatusesResource {
 
-    private static final String LAST_MODIFIED = "2026-06-08";
+    private static final String LAST_MODIFIED = "2026-11-30";
+
+    private static final Map<String, String> MEANINGS = Map.of(
+            "RH", "application sent (manual or automatic); no recruiter contact implied",
+            "Pending HR Response", "a human recruiter contacted or screened the candidate and a reply is pending; never for automatic acknowledgements",
+            "Pending Hiring Manager Response", "the candidate talked to the hiring manager and a reply is pending",
+            "Technical Test", "assessment received or in progress",
+            "Pending Technical Test Response", "assessment submitted, waiting for feedback",
+            "Offer Negotiation", "offer received or being negotiated; not an acceptance",
+            "Ghosting", "no reply after follow-ups",
+            "Rejected", "the company explicitly rejected the candidate; if the role was cancelled, say so in the note",
+            "Approved", "hired: offer accepted and confirmed");
 
     private final ApplicationStatusRepository applicationStatusRepository;
 
@@ -42,7 +55,12 @@ public class McpApplicationStatusesResource {
                 """);
 
         for (ApplicationStatusEntity status : applicationStatusRepository.findAllByOrderByDisplayOrderAsc()) {
-            text.append("- ").append(status.getName()).append('\n');
+            text.append("- ").append(status.getName());
+            String meaning = MEANINGS.get(status.getName());
+            if (meaning != null) {
+                text.append(" — ").append(meaning);
+            }
+            text.append('\n');
         }
 
         text.append("\nOmit status (pass null) when logging a draft/to-send-later application.\n");

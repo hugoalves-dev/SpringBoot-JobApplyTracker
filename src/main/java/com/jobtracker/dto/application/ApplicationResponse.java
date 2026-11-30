@@ -31,9 +31,9 @@ public record ApplicationResponse(
         @Schema(description = "Next step date/time", example = "2024-06-10T14:00:00")
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime nextStepDateTime,
-        @Schema(description = "Application status", example = "APPLIED")
+        @Schema(description = "Legacy application status display name", example = "RH")
         String status,
-        @Schema(description = "Previous application status before Rejeitado or Ghosting", example = "Teste Técnico")
+        @Schema(description = "Previous application status before Rejected or Ghosting", example = "Technical Test")
         String previousStatus,
         @Schema(description = "Whether a recruiter DM reminder is enabled", example = "true")
         boolean recruiterDmReminderEnabled,

@@ -42,8 +42,8 @@ public record ApplicationRequest(
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime nextStepDateTime,
 
-        @Schema(description = "Application status", example = "APPLIED",
-                allowableValues = {"RH", "Fiz a RH - Aguardando Atualização", "Fiz a Hiring Manager - Aguardando Atualização", "Teste Técnico", "Fiz teste Técnico - aguardando atualização", "RH (Negociação)", "Rejeitado", "Tarde demais", "Ghosting"})
+        @Schema(description = "Application status", example = "RH",
+                allowableValues = {"RH", "Pending HR Response", "Pending Hiring Manager Response", "Technical Test", "Pending Technical Test Response", "Offer Negotiation", "Ghosting", "Rejected", "Approved", "TO_SEND_LATER"})
         String status,
 
         @Schema(description = "Whether a DM reminder to the recruiter is enabled", example = "true")

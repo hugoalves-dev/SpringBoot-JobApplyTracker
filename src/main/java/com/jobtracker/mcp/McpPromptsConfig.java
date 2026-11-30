@@ -153,8 +153,8 @@ public class McpPromptsConfig {
 
                 Read %s for field defaults before calling Create-Application. Ask me for any missing
                 required fields (rhAcceptedConnection, interviewScheduled, recruiterDmReminderEnabled),
-                then call Create-Application with the complete data. Use status "RH" for a standard
-                LinkedIn/HR cold outreach.
+                then call Create-Application with the complete data. Use status "RH" once the application
+                was sent; omit status only if it is still a draft.
                 """.formatted(
                 valueOrDefault(vacancyName),
                 valueOrDefault(recruiterName),

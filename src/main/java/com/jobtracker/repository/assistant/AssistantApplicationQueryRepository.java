@@ -176,7 +176,8 @@ public class AssistantApplicationQueryRepository {
         StringBuilder group = new StringBuilder();
         StringBuilder order = new StringBuilder();
         if (byOrganization) {
-            select.append("MIN(NULLIF(TRIM(organization), '')) AS organization, ");
+            // Most common spelling; byte order breaks ties so the label never depends on the DB collation.
+            select.append("MODE() WITHIN GROUP (ORDER BY NULLIF(TRIM(organization), '') COLLATE \"C\") AS organization, ");
             group.append(ORGANIZATION_KEY);
             order.append(", ").append(ORGANIZATION_KEY).append(" ASC NULLS LAST");
         } else {

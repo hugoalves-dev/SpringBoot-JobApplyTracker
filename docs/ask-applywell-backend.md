@@ -44,7 +44,7 @@ cut off by the limit increment `assistant.responses.truncated`.
 `aggregateApplications` answers rankings and counts ("which company ghosted me the most this
 year?") with one `GROUP BY` instead of shipping individual records to the model. It groups by
 `ORGANIZATION`, `STATUS` or both, counts `DISTINCT` applications, ranks with `DENSE_RANK` (equal
-ranks are ties) and caps groups at `max-search-results`. Organizations are grouped
+ranks are ties) and caps groups at `max-search-results`. Organizations are grouped (labelled with their most common spelling)
 case- and whitespace-insensitively. Status values stored as enum codes, display names or the
 legacy `Rejected` collapse into one canonical status.
 

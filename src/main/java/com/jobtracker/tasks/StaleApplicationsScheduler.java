@@ -2,15 +2,30 @@ package com.jobtracker.tasks;
 
 import com.jobtracker.entity.JobApplication;
 import com.jobtracker.repository.ApplicationRepository;
+import com.jobtracker.service.status.LegacyStatusMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
+/**
+ * Marks open, active applications without any update for a month as Ghosting. Closed outcomes, archived records and
+ * drafts are never touched: overwriting them used to turn rejections into ghosting and unsent drafts into rejections.
+ */
 @Component
 public class StaleApplicationsScheduler {
+
+    private static final String GHOSTING = "Ghosting";
+
+    private static final Set<String> TERMINAL_STATUSES = Set.of(
+            GHOSTING, "GHOSTING",
+            "Rejected", "REJEITADO", "Rejeitado",
+            "Approved",
+            "Tarde demais", "TARDE_DEMAIS"
+    );
 
     private final ApplicationRepository applicationRepository;
 
@@ -21,28 +36,12 @@ public class StaleApplicationsScheduler {
     @Scheduled(cron = "0 0 0 * * ?")
     @Transactional
     public void updateStaleApplications() {
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime oneWeekAgo = now.minusWeeks(1);
-        LocalDateTime oneMonthAgo = now.minusMonths(1);
-
-        List<JobApplication> toSendLaterExpired = applicationRepository.findByStatusIsNullAndUpdatedAtBefore(oneWeekAgo);
-        for (JobApplication application : toSendLaterExpired) {
-            application.setPreviousStatus(null);
-            application.setStatus("Rejected");
-            application.setToSendLater(false);
-        }
-        if (!toSendLaterExpired.isEmpty()) {
-            applicationRepository.saveAll(toSendLaterExpired);
-        }
-
         List<JobApplication> staleApplications = applicationRepository
-                .findByStatusIsNotNullAndStatusNotAndUpdatedAtBefore("Ghosting", oneMonthAgo);
+                .findStaleActiveApplications(TERMINAL_STATUSES, LocalDateTime.now().minusMonths(1));
         for (JobApplication application : staleApplications) {
-            String currentStatus = application.getStatus();
-            if (!"Ghosting".equals(currentStatus)) {
-                application.setPreviousStatus(currentStatus);
-                application.setStatus("Ghosting");
-            }
+            application.setPreviousStatus(application.getStatus());
+            application.setStatus(GHOSTING);
+            LegacyStatusMapper.apply(application);
         }
         if (!staleApplications.isEmpty()) {
             applicationRepository.saveAll(staleApplications);

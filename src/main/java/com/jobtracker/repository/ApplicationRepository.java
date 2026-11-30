@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,9 +53,10 @@ public interface ApplicationRepository extends JpaRepository<JobApplication, UUI
     @Query("SELECT a FROM JobApplication a WHERE a.user.id = :userId AND a.status IS NOT NULL AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.createdAt <= :reminderThreshold AND a.createdAt > :expireThreshold AND a.archived = false ORDER BY a.createdAt ASC")
     List<JobApplication> findOverdueByUserId(@Param("userId") UUID userId, @Param("reminderThreshold") LocalDateTime reminderThreshold, @Param("expireThreshold") LocalDateTime expireThreshold);
 
-    List<JobApplication> findByStatusIsNullAndUpdatedAtBefore(LocalDateTime updatedAt);
-
-    List<JobApplication> findByStatusIsNotNullAndStatusNotAndUpdatedAtBefore(String status, LocalDateTime updatedAt);
+    @Query("SELECT a FROM JobApplication a WHERE a.status IS NOT NULL AND a.status NOT IN :excludedStatuses " +
+           "AND a.outcome IS NULL AND a.archived = false AND a.updatedAt < :updatedBefore")
+    List<JobApplication> findStaleActiveApplications(@Param("excludedStatuses") Collection<String> excludedStatuses,
+                                                     @Param("updatedBefore") LocalDateTime updatedBefore);
 
     /**
      * Atomically sets {@code driveVacancyFolderId} on an application only when the column is

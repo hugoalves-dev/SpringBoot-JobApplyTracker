@@ -1,7 +1,11 @@
 package com.jobtracker.repository.assistant;
 
 import com.jobtracker.dto.assistant.AssistantApplicationView;
-import com.jobtracker.entity.enums.ApplicationStatus;
+import com.jobtracker.service.status.GhostingPolicy;
+import com.jobtracker.service.status.StageLabels;
+import com.jobtracker.service.status.StatusFilterTranslator;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import com.jobtracker.service.assistant.ApplicationAggregation.GroupBy;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -20,22 +24,34 @@ import java.util.stream.Collectors;
 @Repository
 public class AssistantApplicationQueryRepository {
     private static final String COLUMNS = """
-            SELECT id, vacancy_name, organization, recruiter_name, status, application_date,
+            SELECT id, vacancy_name, organization, recruiter_name,
+                   COALESCE(outcome, stage, NULLIF(TRIM(legacy_status), ''), NULLIF(TRIM(status), '')) AS status,
+                   application_date,
                    platform, interview_count, next_step_date_time,
                    LEFT(note, 500) AS note_excerpt, archived
             """;
     private static final String MATCH = "assistant_search_vector @@ websearch_to_tsquery('simple', :query)";
     private static final String RANK = "ts_rank(assistant_search_vector, websearch_to_tsquery('simple', :query))";
 
-    /** Status values are stored either as enum names or display names; legacy rows may use "Rejected". */
-    private static final Map<String, ApplicationStatus> STATUS_ALIASES = statusAliases();
-    private static final String CANONICAL_STATUS = canonicalStatusSql();
+    /** Closed applications report their outcome, open ones their stage, unconverted ones their legacy text. */
+    private static final String PHASE = "COALESCE(outcome, stage, NULLIF(TRIM(legacy_status), ''), NULLIF(TRIM(status), ''))";
+    private static final String GHOSTING_KEY = "ghosting";
+    /** Same terms as {@code GhostingPolicy#isGhosting}. */
+    private static final String GHOSTING = "(archived = false AND stage IS NOT NULL AND stage <> 'DRAFT' AND outcome IS NULL"
+            + " AND (waiting_on IS NULL OR waiting_on <> 'CANDIDATE') AND updated_at < :ghostingCutoff)";
     private static final String ORGANIZATION_KEY = "LOWER(NULLIF(TRIM(organization), ''))";
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final GhostingPolicy ghostingPolicy;
+
+    @Autowired
+    public AssistantApplicationQueryRepository(NamedParameterJdbcTemplate jdbc, GhostingPolicy ghostingPolicy) {
+        this.jdbc = jdbc;
+        this.ghostingPolicy = ghostingPolicy;
+    }
 
     public AssistantApplicationQueryRepository(NamedParameterJdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+        this(jdbc, new GhostingPolicy(Clock.systemDefaultZone(), 30));
     }
 
     public List<AssistantApplicationView> search(UUID userId, String query, String organization,
@@ -184,10 +200,10 @@ public class AssistantApplicationQueryRepository {
             select.append("NULL AS organization, ");
         }
         if (byStatus) {
-            select.append(CANONICAL_STATUS).append(" AS status, ");
+            select.append(PHASE).append(" AS status, ");
             if (!group.isEmpty()) group.append(", ");
-            group.append(CANONICAL_STATUS);
-            order.append(", ").append(CANONICAL_STATUS).append(" ASC NULLS LAST");
+            group.append(PHASE);
+            order.append(", ").append(PHASE).append(" ASC NULLS LAST");
         } else {
             select.append("NULL AS status, ");
         }
@@ -201,13 +217,20 @@ public class AssistantApplicationQueryRepository {
         MapSqlParameterSource p = new MapSqlParameterSource()
                 .addValue("userId", userId).addValue("organization", organization)
                 .addValue("from", from).addValue("to", to).addValue("archived", archived)
-                .addValue("statusKeys", statusKeys).addValue("limit", limit + 1);
+                .addValue("statusKeys", phaseKeys(statusKeys)).addValue("limit", limit + 1)
+                .addValue("ghostingCutoff", ghostingPolicy.cutoff());
         if (archived != null) select.append(" AND archived = :archived");
         if (organization != null && !organization.isBlank()) {
             select.append(" AND LOWER(TRIM(organization)) = LOWER(TRIM(:organization))");
         }
         if (statusKeys != null && !statusKeys.isEmpty()) {
-            select.append(" AND LOWER(").append(CANONICAL_STATUS).append(") IN (:statusKeys)");
+            boolean ghosting = statusKeys.contains(GHOSTING_KEY);
+            boolean phases = !phaseKeys(statusKeys).isEmpty();
+            select.append(" AND (");
+            if (phases) select.append("LOWER(").append(PHASE).append(") IN (:statusKeys)");
+            if (phases && ghosting) select.append(" OR ");
+            if (ghosting) select.append(GHOSTING);
+            select.append(")");
         }
         if (from != null) select.append(" AND application_date >= :from");
         if (to != null) select.append(" AND application_date <= :to");
@@ -218,40 +241,25 @@ public class AssistantApplicationQueryRepository {
                 rs.getInt("rnk"), rs.getInt("total_groups"), rs.getLong("total_applications")));
     }
 
-    /** Maps a user/model-supplied status (code, display name or legacy alias) to its lower-cased canonical key. */
+    /** Maps a user/model-supplied status (stage/outcome key or legacy name) to the lower-cased phase key. */
     public static String statusKey(String status) {
         if (status == null || status.isBlank()) return null;
-        ApplicationStatus known = STATUS_ALIASES.get(status.trim().toLowerCase(Locale.ROOT));
-        return known == null ? status.trim().toLowerCase(Locale.ROOT) : known.name().toLowerCase(Locale.ROOT);
+        StatusFilterTranslator.Target target = StatusFilterTranslator.translate(status);
+        return switch (target.kind()) {
+            case DRAFT -> "draft";
+            case GHOSTING -> GHOSTING_KEY;
+            case STAGE -> target.stage().name().toLowerCase(Locale.ROOT);
+            case OUTCOME -> target.outcome().name().toLowerCase(Locale.ROOT);
+            case LEGACY -> target.legacy().toLowerCase(Locale.ROOT);
+        };
     }
 
     public static String statusLabel(String canonical) {
-        if (canonical == null) return null;
-        ApplicationStatus known = STATUS_ALIASES.get(canonical.toLowerCase(Locale.ROOT));
-        return known == null ? canonical : known.getDisplayName();
+        return StageLabels.label(canonical);
     }
 
-    private static Map<String, ApplicationStatus> statusAliases() {
-        Map<String, ApplicationStatus> aliases = new LinkedHashMap<>();
-        for (ApplicationStatus status : ApplicationStatus.values()) {
-            aliases.put(status.name().toLowerCase(Locale.ROOT), status);
-            aliases.put(status.getDisplayName().toLowerCase(Locale.ROOT), status);
-        }
-        aliases.put("rejected", ApplicationStatus.REJEITADO);
-        return Map.copyOf(aliases);
-    }
-
-    /** Built from the enum only, never from input, so inlining the literals is safe. */
-    private static String canonicalStatusSql() {
-        Map<ApplicationStatus, List<String>> byStatus = STATUS_ALIASES.entrySet().stream()
-                .collect(Collectors.groupingBy(Map.Entry::getValue, LinkedHashMap::new,
-                        Collectors.mapping(Map.Entry::getKey, Collectors.toList())));
-        String branches = Arrays.stream(ApplicationStatus.values())
-                .map(status -> "WHEN LOWER(TRIM(status)) IN (" + byStatus.get(status).stream().sorted()
-                        .map(alias -> "'" + alias.replace("'", "''") + "'").collect(Collectors.joining(", "))
-                        + ") THEN '" + status.name() + "'")
-                .collect(Collectors.joining(" "));
-        return "(CASE " + branches + " ELSE NULLIF(TRIM(status), '') END)";
+    private static List<String> phaseKeys(Collection<String> keys) {
+        return keys == null ? List.of() : keys.stream().filter(key -> !GHOSTING_KEY.equals(key)).toList();
     }
 
     /** ts_rank returns PostgreSQL {@code real}, which the driver maps to Float, not Double. */
@@ -263,7 +271,7 @@ public class AssistantApplicationQueryRepository {
     private static AssistantApplicationView view(java.sql.ResultSet rs, Double relevance) throws java.sql.SQLException {
         return new AssistantApplicationView(
                 rs.getObject("id", UUID.class), rs.getString("vacancy_name"), rs.getString("organization"),
-                rs.getString("recruiter_name"), rs.getString("status"),
+                rs.getString("recruiter_name"), statusLabel(rs.getString("status")),
                 rs.getObject("application_date", LocalDate.class), rs.getString("platform"),
                 rs.getInt("interview_count"), rs.getTimestamp("next_step_date_time") == null ? null :
                 rs.getTimestamp("next_step_date_time").toLocalDateTime(), rs.getString("note_excerpt"),
@@ -274,7 +282,8 @@ public class AssistantApplicationQueryRepository {
                                                   String platform, LocalDate from, LocalDate to, boolean archived) {
         return new MapSqlParameterSource()
                 .addValue("userId", userId).addValue("archived", archived)
-                .addValue("organization", organization).addValue("status", status)
+                .addValue("organization", organization).addValue("statusKey", statusKey(status))
+                .addValue("ghostingCutoff", ghostingPolicy.cutoff())
                 .addValue("platform", platform).addValue("from", from).addValue("to", to);
     }
 
@@ -282,7 +291,11 @@ public class AssistantApplicationQueryRepository {
                                LocalDate from, LocalDate to) {
         sql.append(" AND archived = :archived");
         if (organization != null && !organization.isBlank()) sql.append(" AND LOWER(organization) = LOWER(:organization)");
-        if (status != null && !status.isBlank()) sql.append(" AND LOWER(status) = LOWER(:status)");
+        if (status != null && !status.isBlank()) {
+            sql.append(GHOSTING_KEY.equals(statusKey(status))
+                    ? " AND " + GHOSTING
+                    : " AND LOWER(" + PHASE + ") = :statusKey");
+        }
         if (platform != null && !platform.isBlank()) sql.append(" AND LOWER(platform) = LOWER(:platform)");
         if (from != null) sql.append(" AND application_date >= :from");
         if (to != null) sql.append(" AND application_date <= :to");

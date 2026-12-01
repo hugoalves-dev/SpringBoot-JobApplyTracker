@@ -67,7 +67,7 @@ public class AssistantTools {
     @Tool(description = "Rank and count the authenticated user's applications grouped by company (organization) "
             + "and/or status, computed in the database. Use this first for rankings, totals per company or status, "
             + "distributions and 'which company ... the most' questions, e.g. companies with the most Ghosting this "
-            + "year. Status is the CURRENT status and periods filter by application date. Groups with the same rank "
+            + "year. Status is the CURRENT phase (the outcome when closed, otherwise the stage; ghosting is calculated) and periods filter by application date. Groups with the same rank "
             + "are tied. Never fetch timelines or search results to count by hand.")
     public ApplicationAggregation aggregateApplications(AggregateInput input) {
         consumeToolCall();
@@ -115,7 +115,7 @@ public class AssistantTools {
     public record SearchInput(
             @ToolParam(description = "Optional free-text search query.", required = false) String query,
             @ToolParam(description = "Optional exact organization filter.", required = false) String organization,
-            @ToolParam(description = "Optional application status filter.", required = false) String status,
+            @ToolParam(description = "Optional phase filter. Stage key (DRAFT, APPLIED, RECRUITER_SCREEN, HIRING_MANAGER, ASSESSMENT, INTERVIEW, OFFER), outcome key (HIRED, REJECTED, ROLE_CANCELLED, WITHDREW) or Ghosting.", required = false) String status,
             @ToolParam(description = "Optional application platform filter.", required = false) String platform,
             @ToolParam(description = "Optional inclusive application date lower bound.", required = false) LocalDate applicationDateFrom,
             @ToolParam(description = "Optional inclusive application date upper bound.", required = false) LocalDate applicationDateTo,
@@ -126,7 +126,7 @@ public class AssistantTools {
             @ToolParam(description = "Optional must-have terms checked literally in the vacancy text, e.g. [\"Java\", \"Senior\", \"Remote\"].", required = false) List<String> requiredTerms,
             @ToolParam(description = "When true, drop applications missing any required term.", required = false) boolean onlyFullyMatching,
             @ToolParam(description = "Optional exact organization filter.", required = false) String organization,
-            @ToolParam(description = "Optional application status filter.", required = false) String status,
+            @ToolParam(description = "Optional phase filter. Stage key (DRAFT, APPLIED, RECRUITER_SCREEN, HIRING_MANAGER, ASSESSMENT, INTERVIEW, OFFER), outcome key (HIRED, REJECTED, ROLE_CANCELLED, WITHDREW) or Ghosting.", required = false) String status,
             @ToolParam(description = "Optional application platform filter.", required = false) String platform,
             @ToolParam(description = "Optional inclusive application date lower bound.", required = false) LocalDate applicationDateFrom,
             @ToolParam(description = "Optional inclusive application date upper bound.", required = false) LocalDate applicationDateTo,
@@ -134,7 +134,7 @@ public class AssistantTools {
             @ToolParam(description = "Optional result limit.", required = false) Integer limit) {}
     public record AggregateInput(
             @ToolParam(description = "ORGANIZATION (default), STATUS or ORGANIZATION_AND_STATUS.", required = false) ApplicationAggregation.GroupBy groupBy,
-            @ToolParam(description = "Optional statuses to include, e.g. [\"Ghosting\"]. Accepts status codes or display names.", required = false) List<String> statuses,
+            @ToolParam(description = "Optional phases to include, e.g. [\"REJECTED\", \"Ghosting\"]. Stage key (DRAFT, APPLIED, RECRUITER_SCREEN, HIRING_MANAGER, ASSESSMENT, INTERVIEW, OFFER), outcome key (HIRED, REJECTED, ROLE_CANCELLED, WITHDREW) or Ghosting. Legacy status names are translated.", required = false) List<String> statuses,
             @ToolParam(description = "Optional exact organization filter.", required = false) String organization,
             @ToolParam(description = "Optional relative period resolved in the user's time zone, e.g. THIS_YEAR. Ignored when an explicit date bound is given.", required = false) ApplicationPeriod.Relative period,
             @ToolParam(description = "Optional inclusive application date lower bound.", required = false) LocalDate applicationDateFrom,

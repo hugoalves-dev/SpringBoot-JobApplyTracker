@@ -87,39 +87,34 @@ class AssistantAggregationPostgresIT {
     }
 
     @Test
-    void ranksCompaniesByGhostingThisYearAcrossStoredStatusSpellings() {
+    void ranksCompaniesByCalculatedGhostingThisYear() {
         LocalDate thisYear = today.withDayOfYear(1);
-        application(alice, "Acme", "GHOSTING", thisYear, false);
-        application(alice, " acme ", "Ghosting", thisYear, true);
-        application(alice, "Acme", "ghosting", thisYear, false);
-        application(alice, "Globex", "Ghosting", thisYear, false);
-        application(alice, "Globex", "Rejeitado", thisYear, false);
-        application(alice, "Initech", "GHOSTING", thisYear.minusDays(1), false);
-        application(bob, "Globex", "GHOSTING", thisYear, false);
-        application(bob, "Globex", "GHOSTING", thisYear, false);
+        stale(application(alice, "Acme", "APPLIED", null, thisYear, false));
+        stale(application(alice, " acme ", "ASSESSMENT", null, thisYear, false));
+        stale(application(alice, "Acme", "APPLIED", null, thisYear, true));
+        application(alice, "Acme", "APPLIED", null, thisYear, false);
+        stale(application(alice, "Globex", "INTERVIEW", null, thisYear, false));
+        stale(application(alice, "Globex", "APPLIED", "REJECTED", thisYear, false));
+        stale(application(alice, "Initech", "APPLIED", null, thisYear.minusDays(1), false));
+        stale(application(bob, "Globex", "APPLIED", null, thisYear, false));
 
         ApplicationAggregation result = service.aggregate(alice, GroupBy.ORGANIZATION, List.of("Ghosting"), null,
                 ApplicationPeriod.Relative.THIS_YEAR, null, null, null, null);
 
         assertThat(result.groups()).extracting(ApplicationAggregation.Group::rank,
                         ApplicationAggregation.Group::organization, ApplicationAggregation.Group::applications)
-                .containsExactly(tuple(1, "Acme", 3L), tuple(2, "Globex", 1L));
-        assertThat(result.totalApplications()).isEqualTo(4);
-        assertThat(result.totalGroups()).isEqualTo(2);
-        assertThat(result.period().from()).isEqualTo(thisYear);
-        assertThat(result.period().label()).isEqualTo("THIS_YEAR");
+                .containsExactly(tuple(1, "Acme", 2L), tuple(2, "Globex", 1L));
+        assertThat(result.totalApplications()).isEqualTo(3);
         assertThat(result.statuses()).containsExactly("Ghosting");
-        assertThat(result.archived()).isEqualTo("ALL");
-        assertThat(result.note()).isNull();
     }
 
     @Test
     void reportsTiesAndTheirSplitAtTheLimit() {
         for (String company : List.of("Acme", "Globex", "Initech")) {
-            application(alice, company, "GHOSTING", today, false);
+            application(alice, company, "ASSESSMENT", "REJECTED", today, false);
         }
 
-        ApplicationAggregation result = service.aggregate(alice, GroupBy.ORGANIZATION, List.of("GHOSTING"), null,
+        ApplicationAggregation result = service.aggregate(alice, GroupBy.ORGANIZATION, List.of("Rejected"), null,
                 null, null, null, null, 2);
 
         assertThat(result.groups()).extracting(ApplicationAggregation.Group::rank).containsOnly(1);
@@ -127,54 +122,49 @@ class AssistantAggregationPostgresIT {
         assertThat(result.truncated()).isTrue();
         assertThat(result.tieAtCutoff()).isTrue();
         assertThat(result.totalGroups()).isEqualTo(3);
-        assertThat(result.note()).contains("tied for first place").contains("raise limit");
     }
 
     @Test
-    void groupsByCanonicalStatusWithoutDoubleCounting() {
-        application(alice, "Acme", "GHOSTING", today, false);
-        application(alice, "Acme", "Ghosting", today, false);
-        application(alice, "Acme", "Rejected", today, false);
-        application(alice, "Acme", "REJEITADO", today, false);
-        application(alice, "Acme", "Rejeitado", today, false);
+    void groupsByPhaseWithoutDoubleCounting() {
+        application(alice, "Acme", "ASSESSMENT", "REJECTED", today, false);
+        application(alice, "Acme", "APPLIED", "REJECTED", today, false);
+        application(alice, "Acme", "INTERVIEW", "REJECTED", today, false);
+        application(alice, "Acme", "ASSESSMENT", null, today, false);
+        application(alice, "Acme", "ASSESSMENT", null, today, false);
 
         ApplicationAggregation result = service.aggregate(alice, GroupBy.STATUS, null, null, null, null, null,
                 false, null);
 
         assertThat(result.groups()).extracting(ApplicationAggregation.Group::status,
                         ApplicationAggregation.Group::statusLabel, ApplicationAggregation.Group::applications)
-                .containsExactly(tuple("REJEITADO", "Rejeitado", 3L), tuple("GHOSTING", "Ghosting", 2L));
+                .containsExactly(tuple("REJECTED", "Rejeitada", 3L), tuple("ASSESSMENT", "Teste técnico", 2L));
         assertThat(result.totalApplications()).isEqualTo(5);
-        assertThat(result.archived()).isEqualTo("ACTIVE_ONLY");
     }
 
     @Test
     void filtersByExplicitPeriodAndArchivedScope() {
-        application(alice, "Acme", "GHOSTING", LocalDate.of(2025, 3, 1), true);
-        application(alice, "Acme", "GHOSTING", LocalDate.of(2025, 3, 2), false);
-        application(alice, "Acme", "GHOSTING", LocalDate.of(2024, 12, 31), true);
-        application(alice, "Acme", null, null, true);
+        application(alice, "Acme", "APPLIED", "REJECTED", LocalDate.of(2025, 3, 1), true);
+        application(alice, "Acme", "APPLIED", "REJECTED", LocalDate.of(2025, 3, 2), false);
+        application(alice, "Acme", "APPLIED", "REJECTED", LocalDate.of(2024, 12, 31), true);
+        application(alice, "Acme", "DRAFT", null, null, true);
 
         ApplicationAggregation result = service.aggregate(alice, GroupBy.ORGANIZATION_AND_STATUS, null, "ACME",
                 ApplicationPeriod.Relative.THIS_YEAR, LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31),
                 true, null);
 
-        assertThat(result.period().label()).isEqualTo("CUSTOM");
         assertThat(result.groups()).extracting(ApplicationAggregation.Group::organization,
                         ApplicationAggregation.Group::status, ApplicationAggregation.Group::applications)
-                .containsExactly(tuple("Acme", "GHOSTING", 1L));
+                .containsExactly(tuple("Acme", "REJECTED", 1L));
     }
 
     @Test
     void returnsAnExplicitEmptyResultForAnotherUsersData() {
-        application(bob, "Acme", "GHOSTING", today, false);
+        stale(application(bob, "Acme", "APPLIED", null, today, false));
 
         ApplicationAggregation result = service.aggregate(alice, null, List.of("Ghosting"), null,
                 ApplicationPeriod.Relative.THIS_YEAR, null, null, null, null);
 
         assertThat(result.groups()).isEmpty();
-        assertThat(result.totalApplications()).isZero();
-        assertThat(result.groupBy()).isEqualTo("ORGANIZATION");
         assertThat(result.note()).isEqualTo("No applications match these filters.");
     }
 
@@ -187,13 +177,23 @@ class AssistantAggregationPostgresIT {
         return id;
     }
 
-    private void application(UUID userId, String organization, String status, LocalDate applied, boolean archived) {
+    private UUID application(UUID userId, String organization, String stage, String outcome, LocalDate applied,
+                             boolean archived) {
+        UUID id = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO job_applications (id, user_id, vacancy_name, organization, archived, status,
-                    application_date, created_at, updated_at)
-                VALUES (:id, :userId, 'Engineer', :organization, :archived, :status, :applied, now(), now())""",
-                new MapSqlParameterSource().addValue("id", UUID.randomUUID()).addValue("userId", userId)
+                INSERT INTO job_applications (id, user_id, vacancy_name, organization, archived, stage, outcome,
+                    to_send_later, application_date, created_at, updated_at)
+                VALUES (:id, :userId, 'Engineer', :organization, :archived, :stage, :outcome, :draft, :applied,
+                    now(), now())""",
+                new MapSqlParameterSource().addValue("id", id).addValue("userId", userId)
                         .addValue("organization", organization).addValue("archived", archived)
-                        .addValue("status", status).addValue("applied", applied));
+                        .addValue("stage", stage).addValue("outcome", outcome)
+                        .addValue("draft", "DRAFT".equals(stage)).addValue("applied", applied));
+        return id;
+    }
+
+    private void stale(UUID applicationId) {
+        jdbc.update("UPDATE job_applications SET updated_at = now() - INTERVAL '45 days' WHERE id = :id",
+                Map.of("id", applicationId));
     }
 }

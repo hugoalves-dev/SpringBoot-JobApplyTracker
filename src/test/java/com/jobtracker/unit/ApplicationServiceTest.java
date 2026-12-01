@@ -6,6 +6,8 @@ import com.jobtracker.entity.User;
 import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
 import org.mockito.ArgumentCaptor;
+import com.jobtracker.dto.application.UpdateStageRequest;
+import com.jobtracker.service.status.StageState;
 import com.jobtracker.exception.BadRequestException;
 import com.jobtracker.exception.ResourceNotFoundException;
 import com.jobtracker.mapper.ApplicationMapper;
@@ -75,7 +77,6 @@ class ApplicationServiceTest {
     void create_shouldSaveAndReturnResponse() {
         ApplicationRequest request = buildRequest();
         when(securityUtils.getCurrentUser()).thenReturn(user);
-        when(applicationStatusRepository.existsByName("RH")).thenReturn(true);
         when(applicationRepository.save(any(JobApplication.class))).thenReturn(app);
         when(applicationMapper.toResponse(app)).thenReturn(response);
 
@@ -109,7 +110,6 @@ class ApplicationServiceTest {
         ApplicationRequest request = buildRequest();
         when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
         when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
-        when(applicationStatusRepository.existsByName("RH")).thenReturn(true);
         when(applicationRepository.save(app)).thenReturn(app);
         when(applicationMapper.toResponse(app)).thenReturn(response);
 
@@ -124,7 +124,6 @@ class ApplicationServiceTest {
         UpdateStatusRequest statusRequest = new UpdateStatusRequest("RH");
         when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
         when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
-        when(applicationStatusRepository.existsByName("RH")).thenReturn(true);
         when(applicationRepository.save(app)).thenReturn(app);
         when(applicationMapper.toResponse(app)).thenReturn(response);
 
@@ -143,7 +142,6 @@ class ApplicationServiceTest {
         UpdateStatusRequest statusRequest = new UpdateStatusRequest("Rejected");
         when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
         when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
-        when(applicationStatusRepository.existsByName("Rejected")).thenReturn(true);
         when(applicationRepository.save(app)).thenReturn(app);
         when(applicationMapper.toResponse(app)).thenReturn(response);
 
@@ -173,11 +171,10 @@ class ApplicationServiceTest {
         UpdateStatusRequest statusRequest = new UpdateStatusRequest("INVALID_STATUS");
         when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
         when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
-        when(applicationStatusRepository.existsByName("INVALID_STATUS")).thenReturn(false);
 
         assertThatThrownBy(() -> applicationService.updateStatus(APP_UUID, statusRequest))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Invalid status value");
+                .hasMessageContaining("cannot be converted");
     }
 
     @Test
@@ -335,7 +332,6 @@ class ApplicationServiceTest {
     @Test
     void patch_shouldValidateStatusAgainstRepository() {
         stubPatchLookup();
-        when(applicationStatusRepository.existsByName("Technical Test")).thenReturn(true);
 
         ApplicationPatchRequest request = new ApplicationPatchRequest();
         request.setStatus("Technical Test");
@@ -347,9 +343,127 @@ class ApplicationServiceTest {
     }
 
     @Test
+    void create_withExplicitStage_storesNoLegacyStatus() {
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        applicationService.create(stageRequest(ApplicationStage.APPLIED, LocalDate.now()));
+
+        ArgumentCaptor<JobApplication> saved = ArgumentCaptor.forClass(JobApplication.class);
+        verify(applicationRepository).save(saved.capture());
+        assertThat(saved.getValue().getStage()).isEqualTo(ApplicationStage.APPLIED);
+        assertThat(saved.getValue().getStatus()).isNull();
+        assertThat(saved.getValue().isToSendLater()).isFalse();
+    }
+
+    @Test
+    void create_withLegacyRh_storesStageAndKeepsTheLegacyValue() {
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        applicationService.create(buildRequest());
+
+        ArgumentCaptor<JobApplication> saved = ArgumentCaptor.forClass(JobApplication.class);
+        verify(applicationRepository).save(saved.capture());
+        assertThat(saved.getValue().getStage()).isEqualTo(ApplicationStage.APPLIED);
+        assertThat(saved.getValue().getStatus()).isEqualTo("RH");
+    }
+
+    @Test
+    void patch_noteOnly_onUnconvertedRecord_isRejected() {
+        makeUnconverted("garbage");
+        when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
+        when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setNote("new note");
+
+        assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("legacy status");
+        verify(applicationRepository, never()).save(any());
+    }
+
+    @Test
+    void archiveOnlyPatch_onUnconvertedRecord_succeeds() {
+        makeUnconverted("garbage");
+        stubPatchLookup();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setArchived(true);
+
+        applicationService.patch(APP_UUID, request);
+
+        assertThat(app.isArchived()).isTrue();
+        assertThat(app.getStage()).isNull();
+        assertThat(app.getLegacyStatus()).isEqualTo("garbage");
+    }
+
+    @Test
+    void markDmSentAndReminder_onUnconvertedRecord_succeed() {
+        makeUnconverted("garbage");
+        when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
+        when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(app)).thenReturn(app);
+
+        applicationService.updateReminder(APP_UUID, new UpdateReminderRequest(true));
+        applicationService.markDmSent(APP_UUID, new MarkDmSentRequest());
+
+        assertThat(app.isRecruiterDmReminderEnabled()).isTrue();
+        assertThat(app.getStage()).isNull();
+    }
+
+    @Test
+    void patch_clearingApplicationDate_onOpenStage_isRejected() {
+        app.applyStage(new StageState(ApplicationStage.APPLIED, null, null));
+        when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
+        when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setApplicationDate(null);
+
+        assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("applicationDate");
+    }
+
+    @Test
+    void updateStage_toDraft_clearsTheDate() {
+        app.applyStage(new StageState(ApplicationStage.APPLIED, null, null));
+        stubPatchLookup();
+
+        applicationService.updateStage(APP_UUID, new UpdateStageRequest(ApplicationStage.DRAFT, null, null));
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.DRAFT);
+        assertThat(app.getApplicationDate()).isNull();
+        assertThat(app.isToSendLater()).isTrue();
+        assertThat(app.getStatus()).isNull();
+    }
+
+    @Test
+    void updateStage_resolvesAnUnconvertedRecord() {
+        makeUnconverted("Approved?");
+        stubPatchLookup();
+
+        applicationService.updateStage(APP_UUID,
+                new UpdateStageRequest(ApplicationStage.OFFER, ApplicationOutcome.HIRED, null));
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.OFFER);
+        assertThat(app.getOutcome()).isEqualTo(ApplicationOutcome.HIRED);
+        assertThat(app.getLegacyStatus()).isNull();
+    }
+
+    private void makeUnconverted(String legacy) {
+        app.setStatus(legacy);
+        app.setLegacyStatus(legacy);
+        app.setStage(null);
+    }
+
+    private ApplicationRequest stageRequest(ApplicationStage stage, LocalDate date) {
+        return new ApplicationRequest("Software Engineer", "Recruiter", "HR", "https://example.com/job", date,
+                false, false, null, null, false, "Follow up this week", null, null, stage, null, null);
+    }
+
+    @Test
     void create_dualWritesTheDerivedStage() {
         when(securityUtils.getCurrentUser()).thenReturn(user);
-        when(applicationStatusRepository.existsByName("RH")).thenReturn(true);
         when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         applicationService.create(buildRequest());
@@ -363,9 +477,9 @@ class ApplicationServiceTest {
     @Test
     void updateStatus_rejectionKeepsTheLastStageAsOutcome() {
         app.setStatus("Technical Test");
+        app.applyStage(new StageState(ApplicationStage.ASSESSMENT, null, null));
         when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
         when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
-        when(applicationStatusRepository.existsByName("Rejected")).thenReturn(true);
         when(applicationRepository.save(app)).thenReturn(app);
 
         applicationService.updateStatus(APP_UUID, new UpdateStatusRequest("Rejected"));
@@ -400,21 +514,19 @@ class ApplicationServiceTest {
         assertThat(app.getApplicationDate()).isEqualTo(newDate);
         assertThat(app.getStatus()).isEqualTo("RH");
         assertThat(app.isToSendLater()).isFalse();
-        verify(applicationStatusRepository, never()).existsByName(any());
     }
 
     @Test
     void patch_shouldRejectUnknownStatus() {
         when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
         when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
-        when(applicationStatusRepository.existsByName("Nope")).thenReturn(false);
 
         ApplicationPatchRequest request = new ApplicationPatchRequest();
         request.setStatus("Nope");
 
         assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Invalid status value");
+                .hasMessageContaining("cannot be converted");
     }
 
     @Test
@@ -447,7 +559,6 @@ class ApplicationServiceTest {
     @Test
     void patch_shouldNotArchiveWhenStatusBecomesRejected() {
         stubPatchLookup();
-        when(applicationStatusRepository.existsByName("Rejected")).thenReturn(true);
 
         ApplicationPatchRequest request = new ApplicationPatchRequest();
         request.setStatus("Rejected");
@@ -632,6 +743,7 @@ class ApplicationServiceTest {
         a.setOrganization("HR");
         a.setStatus("RH");
         a.setApplicationDate(LocalDate.now());
+        a.applyStage(new StageState(ApplicationStage.APPLIED, null, null));
         a.setNote("Follow up this week");
         a.setUser(user);
         return a;

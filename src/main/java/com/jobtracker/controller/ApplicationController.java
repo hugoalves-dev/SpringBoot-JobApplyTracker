@@ -119,6 +119,25 @@ public class ApplicationController {
     }
 
     @Operation(
+        summary = "Update application stage",
+        description = "Sets the funnel stage, the optional closing outcome and who the next move waits on. "
+                + "Changing the outcome never archives the application.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Stage updated",
+                content = @Content(schema = @Schema(implementation = ApplicationResponse.class))),
+            @ApiResponse(responseCode = "400", description = "Inconsistent stage/outcome or missing application date"),
+            @ApiResponse(responseCode = "404", description = "Application not found")
+        }
+    )
+    @PreAuthorize("hasRole('USER') or hasAuthority('SCOPE_write:applications')")
+    @PatchMapping("/{id}/stage")
+    public ResponseEntity<ApplicationResponse> updateStage(
+            @Parameter(description = "Application ID", required = true) @PathVariable UUID id,
+            @Valid @RequestBody UpdateStageRequest request) {
+        return ResponseEntity.ok(applicationService.updateStage(id, request));
+    }
+
+    @Operation(
         summary = "Update recruiter DM reminder",
         description = "Enables or disables the recruiter DM reminder for an application",
         responses = {

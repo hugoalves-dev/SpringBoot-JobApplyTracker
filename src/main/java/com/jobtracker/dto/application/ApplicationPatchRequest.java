@@ -7,6 +7,9 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Pattern;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.WaitingOn;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -149,6 +152,39 @@ public class ApplicationPatchRequest {
 
     public String getStatus() { return status; }
 
+    @Schema(description = "Funnel stage", example = "ASSESSMENT")
+    private ApplicationStage stage;
+
+    @Schema(description = "Closing outcome; send null to reopen", example = "REJECTED")
+    private ApplicationOutcome outcome;
+
+    @Schema(description = "Who the next move waits on", example = "COMPANY")
+    private WaitingOn waitingOn;
+
+    public ApplicationStage getStage() { return stage; }
+
+    @JsonProperty("stage")
+    public void setStage(ApplicationStage stage) {
+        this.stage = stage;
+        providedFields.add("stage");
+    }
+
+    public ApplicationOutcome getOutcome() { return outcome; }
+
+    @JsonProperty("outcome")
+    public void setOutcome(ApplicationOutcome outcome) {
+        this.outcome = outcome;
+        providedFields.add("outcome");
+    }
+
+    public WaitingOn getWaitingOn() { return waitingOn; }
+
+    @JsonProperty("waitingOn")
+    public void setWaitingOn(WaitingOn waitingOn) {
+        this.waitingOn = waitingOn;
+        providedFields.add("waitingOn");
+    }
+
     @JsonProperty("status")
     public void setStatus(String status) {
         this.status = status;
@@ -224,6 +260,17 @@ public class ApplicationPatchRequest {
     public boolean hasNextStepDateTime() { return providedFields.contains("nextStepDateTime"); }
 
     public boolean hasStatus() { return providedFields.contains("status"); }
+
+    public boolean hasStage() { return providedFields.contains("stage"); }
+
+    public boolean hasOutcome() { return providedFields.contains("outcome"); }
+
+    public boolean hasWaitingOn() { return providedFields.contains("waitingOn"); }
+
+    /** Anything besides the archive flag is a content edit, which needs a resolvable stage. */
+    public boolean hasContentChange() {
+        return providedFields.stream().anyMatch(field -> !field.equals("archived"));
+    }
 
     public boolean hasRecruiterDmReminderEnabled() { return providedFields.contains("recruiterDmReminderEnabled"); }
 

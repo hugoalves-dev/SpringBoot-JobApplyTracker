@@ -9,7 +9,10 @@ import com.jobtracker.mapper.ApplicationMapper;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.ApplicationSpecifications;
 import com.jobtracker.repository.ApplicationStatusRepository;
-import com.jobtracker.service.status.LegacyStatusMapper;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.StageInput;
+import com.jobtracker.service.status.StageResolver;
+import com.jobtracker.service.status.StageState;
 import com.jobtracker.repository.InterviewEventRepository;
 import com.jobtracker.util.SecurityUtils;
 import io.micrometer.tracing.Span;
@@ -32,7 +35,6 @@ import java.util.UUID;
 @Service
 public class ApplicationService {
 
-    private static final String TO_SEND_LATER_STATUS = ApplicationSpecifications.TO_SEND_LATER_STATUS;
 
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
             "createdAt", "updatedAt", "applicationDate", "status",
@@ -137,7 +139,22 @@ public class ApplicationService {
         JobApplication app = applicationRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
         String previousStatus = app.getStatus();
-        applyStatusChange(app, validateStatus(request.status()));
+        applyStage(app, StageInput.legacy(request.status()),
+                StageResolver.isDraftKeyword(request.status()) ? null : app.getApplicationDate());
+        JobApplication saved = applicationRepository.save(app);
+        interviewMetricsService.recordStatusTransition(saved, previousStatus, saved.getStatus());
+        gamificationService.onApplicationStatusUpdated(saved, previousStatus);
+        return applicationMapper.toResponse(saved);
+    }
+
+    @Transactional
+    public ApplicationResponse updateStage(UUID id, UpdateStageRequest request) {
+        UUID userId = securityUtils.getCurrentUserId();
+        JobApplication app = applicationRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
+        String previousStatus = app.getStatus();
+        applyStage(app, StageInput.stage(request.stage(), request.outcome(), request.waitingOn()),
+                request.stage() == ApplicationStage.DRAFT ? null : app.getApplicationDate());
         JobApplication saved = applicationRepository.save(app);
         interviewMetricsService.recordStatusTransition(saved, previousStatus, saved.getStatus());
         gamificationService.onApplicationStatusUpdated(saved, previousStatus);
@@ -237,23 +254,21 @@ public class ApplicationService {
     }
 
     private void mapRequestToEntity(ApplicationRequest request, JobApplication app) {
-        boolean isSendLater = request.status() == null || request.status().isBlank()
-                || TO_SEND_LATER_STATUS.equalsIgnoreCase(request.status());
-        if (!isSendLater && request.applicationDate() == null) {
-            throw new BadRequestException(
-                    "applicationDate is required when status is provided. Set status to null for 'To Send Later'.");
-        }
+        StageInput input = request.stage() != null
+                ? StageInput.stage(request.stage(), request.outcome(), request.waitingOn())
+                : StageInput.legacy(request.status());
+        boolean draft = input.stageProvided()
+                ? request.stage() == ApplicationStage.DRAFT
+                : StageResolver.isDraftKeyword(request.status());
+        applyStage(app, input, draft ? null : request.applicationDate());
 
         app.setVacancyName(normalizeOptionalText(request.vacancyName()));
         app.setRecruiterName(request.recruiterName());
         app.setOrganization(request.organization());
         app.setVacancyLink(request.vacancyLink());
-        app.setToSendLater(isSendLater);
-        app.setApplicationDate(isSendLater ? null : request.applicationDate());
         app.setRhAcceptedConnection(Boolean.TRUE.equals(request.rhAcceptedConnection()));
         app.setInterviewScheduled(Boolean.TRUE.equals(request.interviewScheduled()));
         app.setNextStepDateTime(request.nextStepDateTime());
-        applyStatusChange(app, isSendLater ? null : validateStatus(request.status()));
         app.setRecruiterDmReminderEnabled(Boolean.TRUE.equals(request.recruiterDmReminderEnabled()));
         app.setNote(normalizeOptionalText(request.note()));
         app.setPlatform(request.platform());
@@ -296,37 +311,49 @@ public class ApplicationService {
         if (request.hasInterviewCount()) {
             app.setInterviewCount(request.getInterviewCount());
         }
-        // Status and application date are reconciled together because the draft ("to send later")
-        // flag derives from both. Leave them untouched when neither is part of the patch.
-        if (request.hasStatus() || request.hasApplicationDate()) {
-            applyStatusAndDatePatch(request, app);
+        if (request.hasContentChange()) {
+            applyStage(app, patchStageInput(request, app), patchApplicationDate(request, app));
         }
         if (request.hasArchived()) {
             applyArchivedChange(app, request.getArchived());
         }
     }
 
-    private void applyStatusAndDatePatch(ApplicationPatchRequest request, JobApplication app) {
-        String status = request.hasStatus() ? request.getStatus() : app.getStatus();
-        LocalDate applicationDate = request.hasApplicationDate()
-                ? request.getApplicationDate() : app.getApplicationDate();
-
-        boolean isSendLater = status == null || status.isBlank()
-                || TO_SEND_LATER_STATUS.equalsIgnoreCase(status);
-        if (!isSendLater && applicationDate == null) {
-            throw new BadRequestException(
-                    "applicationDate is required when status is provided. Set status to null for 'To Send Later'.");
+    private static StageInput patchStageInput(ApplicationPatchRequest request, JobApplication app) {
+        if (request.hasStage() || request.hasOutcome() || request.hasWaitingOn()) {
+            return StageInput.stage(
+                    request.hasStage() ? request.getStage() : app.getStage(),
+                    request.hasOutcome() ? request.getOutcome() : app.getOutcome(),
+                    request.hasWaitingOn() ? request.getWaitingOn() : app.getWaitingOn());
         }
+        return request.hasStatus() ? StageInput.legacy(request.getStatus()) : StageInput.none();
+    }
 
-        if (isSendLater) {
-            // Clears the application date and flags the record as a draft.
-            applyStatusChange(app, null);
-            return;
+    private static LocalDate patchApplicationDate(ApplicationPatchRequest request, JobApplication app) {
+        boolean becomesDraft = request.hasStage()
+                ? request.getStage() == ApplicationStage.DRAFT
+                : !request.hasOutcome() && !request.hasWaitingOn() && request.hasStatus()
+                        && StageResolver.isDraftKeyword(request.getStatus());
+        if (becomesDraft) {
+            return null;
         }
-        app.setToSendLater(false);
+        return request.hasApplicationDate() ? request.getApplicationDate() : app.getApplicationDate();
+    }
+
+    /**
+     * Resolves and stores the stage of a content write. The legacy status column only mirrors a legacy write so the
+     * deployed frontend keeps reading it during the rollout; nothing else reads it.
+     */
+    private static void applyStage(JobApplication app, StageInput input, LocalDate applicationDate) {
+        StageState state = StageResolver.resolve(app, input, applicationDate);
         app.setApplicationDate(applicationDate);
-        // Only a status the caller actually sent needs validating; the stored one is already valid.
-        applyStatusChange(app, request.hasStatus() ? validateStatus(status) : status);
+        app.applyStage(state);
+        if (input.stageProvided()) {
+            app.setStatus(null);
+        } else if (input.legacyProvided()) {
+            app.setStatus(StageResolver.isDraftKeyword(input.legacyStatus()) ? null : input.legacyStatus());
+        }
+        app.setLegacyStatus(null);
     }
 
     /** Archiving keeps the timestamp of the first archival so repeated calls are idempotent. */
@@ -342,41 +369,6 @@ public class ApplicationService {
         }
     }
 
-    private void applyStatusChange(JobApplication app, String newStatus) {
-        String currentStatus = app.getStatus();
-        if (isRejectedOrGhosting(newStatus) && !newStatus.equals(currentStatus)) {
-            app.setPreviousStatus(currentStatus);
-        }
-        if (!isRejectedOrGhosting(newStatus)) {
-            app.setPreviousStatus(null);
-        }
-        app.setStatus(newStatus);
-        if (newStatus == null) {
-            app.setApplicationDate(null);
-            app.setToSendLater(true);
-        }
-        LegacyStatusMapper.map(app.getStatus(), app.getPreviousStatus(), app.isToSendLater(), app.getApplicationDate())
-                .ifPresentOrElse(app::applyStage, () -> app.applyStage(new com.jobtracker.service.status.StageState(null, null, null)));
-        app.setLegacyStatus(app.getStage() == null ? app.getStatus() : null);
-    }
-
-    private static boolean isRejectedOrGhosting(String status) {
-        if (status == null) return false;
-        return "REJEITADO".equals(status) || "Rejected".equals(status)
-                || "GHOSTING".equals(status) || "Ghosting".equals(status);
-    }
-
-    private String validateStatus(String statusName) {
-        if (statusName == null || statusName.isBlank()) {
-            return null;
-        }
-        if (!applicationStatusRepository.existsByName(statusName)) {
-            throw new BadRequestException(
-                    "Invalid status value: '" + statusName
-                    + "'. Call GET /api/v1/applications/statuses for valid options.");
-        }
-        return statusName;
-    }
 
     private Sort buildSort(String sort) {
         if (sort == null || sort.isBlank()) {

@@ -3,7 +3,6 @@ package com.jobtracker.repository;
 import com.jobtracker.entity.JobApplication;
 import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
-import com.jobtracker.entity.enums.StatusMigrationState;
 import com.jobtracker.entity.enums.WaitingOn;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -62,18 +61,17 @@ public interface ApplicationRepository extends JpaRepository<JobApplication, UUI
     List<JobApplication> findStaleActiveApplications(@Param("excludedStatuses") Collection<String> excludedStatuses,
                                                      @Param("updatedBefore") LocalDateTime updatedBefore);
 
-    List<JobApplication> findTop500ByStatusMigrationIsNullOrderByIdAsc();
+    List<JobApplication> findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc();
 
-    /** Bulk update so the backfill does not bump {@code updatedAt}, which the stale-application sweep relies on. */
+    /** Bulk update so the backfill does not bump {@code updatedAt}, which ghosting is calculated from. */
     @Modifying
     @Query("UPDATE JobApplication a SET a.stage = :stage, a.outcome = :outcome, a.waitingOn = :waitingOn, " +
-           "a.legacyStatus = :legacyStatus, a.statusMigration = :migration WHERE a.id = :id AND a.statusMigration IS NULL")
+           "a.legacyStatus = :legacyStatus WHERE a.id = :id AND a.legacyStatus IS NULL AND a.stage IS NULL")
     int applyStatusMapping(@Param("id") UUID id,
                            @Param("stage") ApplicationStage stage,
                            @Param("outcome") ApplicationOutcome outcome,
                            @Param("waitingOn") WaitingOn waitingOn,
-                           @Param("legacyStatus") String legacyStatus,
-                           @Param("migration") StatusMigrationState migration);
+                           @Param("legacyStatus") String legacyStatus);
 
     /**
      * Atomically sets {@code driveVacancyFolderId} on an application only when the column is

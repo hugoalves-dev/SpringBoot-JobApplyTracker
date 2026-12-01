@@ -38,7 +38,7 @@ public class ApplicationMapper {
             name(app.getStage()),
             name(app.getOutcome()),
             name(app.getWaitingOn()),
-            name(app.getStatusMigration())
+            app.getStage() == null ? app.getLegacyStatus() : null
         );
     }
 

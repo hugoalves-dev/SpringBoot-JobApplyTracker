@@ -5,7 +5,6 @@ import com.jobtracker.entity.JobApplication;
 import com.jobtracker.entity.User;
 import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
-import com.jobtracker.entity.enums.StatusMigrationState;
 import org.mockito.ArgumentCaptor;
 import com.jobtracker.exception.BadRequestException;
 import com.jobtracker.exception.ResourceNotFoundException;
@@ -358,8 +357,7 @@ class ApplicationServiceTest {
         ArgumentCaptor<JobApplication> saved = ArgumentCaptor.forClass(JobApplication.class);
         verify(applicationRepository).save(saved.capture());
         assertThat(saved.getValue().getStage()).isEqualTo(ApplicationStage.APPLIED);
-        assertThat(saved.getValue().getLegacyStatus()).isEqualTo("RH");
-        assertThat(saved.getValue().getStatusMigration()).isEqualTo(StatusMigrationState.MAPPED);
+        assertThat(saved.getValue().getLegacyStatus()).isNull();
     }
 
     @Test
@@ -374,7 +372,7 @@ class ApplicationServiceTest {
 
         assertThat(app.getStage()).isEqualTo(ApplicationStage.ASSESSMENT);
         assertThat(app.getOutcome()).isEqualTo(ApplicationOutcome.REJECTED);
-        assertThat(app.getLegacyStatus()).isEqualTo("Rejected");
+        assertThat(app.getLegacyStatus()).isNull();
     }
 
     @Test
@@ -387,7 +385,6 @@ class ApplicationServiceTest {
 
         assertThat(app.getStage()).isEqualTo(ApplicationStage.DRAFT);
         assertThat(app.getOutcome()).isNull();
-        assertThat(app.getStatusMigration()).isEqualTo(StatusMigrationState.MAPPED);
     }
 
     @Test

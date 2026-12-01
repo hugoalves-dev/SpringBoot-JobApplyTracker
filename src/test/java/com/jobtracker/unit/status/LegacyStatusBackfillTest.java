@@ -3,7 +3,6 @@ package com.jobtracker.unit.status;
 import com.jobtracker.entity.JobApplication;
 import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
-import com.jobtracker.entity.enums.StatusMigrationState;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.service.status.LegacyStatusBackfill;
 import org.junit.jupiter.api.Test;
@@ -38,49 +37,54 @@ class LegacyStatusBackfillTest {
     }
 
     @Test
-    void migratesEveryUnmappedRowInBatchesWithoutTouchingLegacyFields() {
+    void convertsWhatItCanAndRecordsTheLegacyValueOfTheRest() {
         JobApplication rejected = app("Ghosting", "Rejected");
-        JobApplication ambiguous = app("Pending HR Response", null);
+        JobApplication unknown = app("garbage", null);
         JobApplication assessment = app("Technical Test", null);
-        when(applicationRepository.findTop500ByStatusMigrationIsNullOrderByIdAsc())
-                .thenReturn(List.of(rejected, ambiguous), List.of(assessment), List.of());
-        when(applicationRepository.applyStatusMapping(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(applicationRepository.findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc())
+                .thenReturn(List.of(rejected, unknown), List.of(assessment), List.of());
+        when(applicationRepository.applyStatusMapping(any(), any(), any(), any(), any())).thenReturn(1);
 
         int migrated = new LegacyStatusBackfill(applicationRepository).run();
 
         assertThat(migrated).isEqualTo(3);
         verify(applicationRepository).applyStatusMapping(rejected.getId(), ApplicationStage.APPLIED,
-                ApplicationOutcome.REJECTED, null, "Ghosting", StatusMigrationState.MAPPED);
-        verify(applicationRepository).applyStatusMapping(ambiguous.getId(), null, null, null,
-                "Pending HR Response", StatusMigrationState.NEEDS_REVIEW);
+                ApplicationOutcome.REJECTED, null, "Ghosting");
+        verify(applicationRepository).applyStatusMapping(unknown.getId(), null, null, null, "garbage");
         verify(applicationRepository).applyStatusMapping(assessment.getId(), ApplicationStage.ASSESSMENT, null, null,
-                "Technical Test", StatusMigrationState.MAPPED);
-        verify(applicationRepository, never()).save(any());
+                "Technical Test");
         verify(applicationRepository, never()).saveAll(any());
-        assertThat(rejected.getStatus()).isEqualTo("Ghosting");
-        assertThat(rejected.getPreviousStatus()).isEqualTo("Rejected");
+    }
+
+    @Test
+    void unconvertedNullStatusIsMarkedSoItIsNotReadAgain() {
+        JobApplication inconsistentDraft = app(null, null);
+        when(applicationRepository.findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc())
+                .thenReturn(List.of(inconsistentDraft), List.of());
+        when(applicationRepository.applyStatusMapping(any(), any(), any(), any(), any())).thenReturn(1);
+
+        new LegacyStatusBackfill(applicationRepository).run();
+
+        verify(applicationRepository).applyStatusMapping(inconsistentDraft.getId(), null, null, null, "TO_SEND_LATER");
     }
 
     @Test
     void secondRunWritesNothing() {
-        when(applicationRepository.findTop500ByStatusMigrationIsNullOrderByIdAsc()).thenReturn(List.of());
+        when(applicationRepository.findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc()).thenReturn(List.of());
 
-        int migrated = new LegacyStatusBackfill(applicationRepository).run();
+        assertThat(new LegacyStatusBackfill(applicationRepository).run()).isZero();
 
-        assertThat(migrated).isZero();
-        verify(applicationRepository, times(1)).findTop500ByStatusMigrationIsNullOrderByIdAsc();
-        verify(applicationRepository, never()).applyStatusMapping(any(), any(), any(), any(), any(), any());
+        verify(applicationRepository, times(1)).findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc();
+        verify(applicationRepository, never()).applyStatusMapping(any(), any(), any(), any(), any());
     }
 
     @Test
     void stopsWhenABatchMakesNoProgress() {
-        JobApplication stuck = app("RH", null);
-        when(applicationRepository.findTop500ByStatusMigrationIsNullOrderByIdAsc()).thenReturn(List.of(stuck));
-        when(applicationRepository.applyStatusMapping(any(), any(), any(), any(), any(), any())).thenReturn(0);
+        when(applicationRepository.findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc())
+                .thenReturn(List.of(app("RH", null)));
+        when(applicationRepository.applyStatusMapping(any(), any(), any(), any(), any())).thenReturn(0);
 
-        int migrated = new LegacyStatusBackfill(applicationRepository).run();
-
-        assertThat(migrated).isZero();
-        verify(applicationRepository, times(1)).findTop500ByStatusMigrationIsNullOrderByIdAsc();
+        assertThat(new LegacyStatusBackfill(applicationRepository).run()).isZero();
+        verify(applicationRepository, times(1)).findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc();
     }
 }

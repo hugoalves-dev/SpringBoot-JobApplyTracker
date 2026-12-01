@@ -79,7 +79,7 @@ public record ApplicationResponse(
         String outcome,
         @Schema(description = "Who the next move is waiting on", example = "COMPANY", allowableValues = {"COMPANY", "CANDIDATE"})
         String waitingOn,
-        @Schema(description = "MAPPED when stage/outcome were derived deterministically, NEEDS_REVIEW when the legacy status is ambiguous",
-                example = "MAPPED", allowableValues = {"MAPPED", "NEEDS_REVIEW"})
-        String statusMigration
+        @Schema(description = "Original legacy status, present only while the record has not been converted to a stage",
+                example = "Approved")
+        String legacyStatus
 ) {}

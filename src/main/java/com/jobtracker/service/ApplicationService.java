@@ -355,7 +355,9 @@ public class ApplicationService {
             app.setApplicationDate(null);
             app.setToSendLater(true);
         }
-        LegacyStatusMapper.apply(app);
+        LegacyStatusMapper.map(app.getStatus(), app.getPreviousStatus(), app.isToSendLater(), app.getApplicationDate())
+                .ifPresentOrElse(app::applyStage, () -> app.applyStage(new com.jobtracker.service.status.StageState(null, null, null)));
+        app.setLegacyStatus(app.getStage() == null ? app.getStatus() : null);
     }
 
     private static boolean isRejectedOrGhosting(String status) {

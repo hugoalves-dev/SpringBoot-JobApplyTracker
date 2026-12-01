@@ -41,7 +41,10 @@ public class StaleApplicationsScheduler {
         for (JobApplication application : staleApplications) {
             application.setPreviousStatus(application.getStatus());
             application.setStatus(GHOSTING);
-            LegacyStatusMapper.apply(application);
+            JobApplication app = application;
+            LegacyStatusMapper.map(app.getStatus(), app.getPreviousStatus(), app.isToSendLater(), app.getApplicationDate())
+                .ifPresentOrElse(app::applyStage, () -> app.applyStage(new com.jobtracker.service.status.StageState(null, null, null)));
+        app.setLegacyStatus(app.getStage() == null ? app.getStatus() : null);
         }
         if (!staleApplications.isEmpty()) {
             applicationRepository.saveAll(staleApplications);

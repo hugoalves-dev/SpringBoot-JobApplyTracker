@@ -7,8 +7,8 @@ import java.util.UUID;
 
 import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
-import com.jobtracker.entity.enums.StatusMigrationState;
 import com.jobtracker.entity.enums.WaitingOn;
+import com.jobtracker.service.status.StageState;
 import org.hibernate.annotations.UuidGenerator;
 
 @Entity
@@ -73,9 +73,6 @@ public class JobApplication {
     @Column(name = "legacy_status", length = 100)
     private String legacyStatus;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "status_migration", length = 16)
-    private StatusMigrationState statusMigration;
 
     @Column(name = "to_send_later", nullable = false)
     private boolean toSendLater;
@@ -206,8 +203,17 @@ public class JobApplication {
     public String getLegacyStatus() { return legacyStatus; }
     public void setLegacyStatus(String legacyStatus) { this.legacyStatus = legacyStatus; }
 
-    public StatusMigrationState getStatusMigration() { return statusMigration; }
-    public void setStatusMigration(StatusMigrationState statusMigration) { this.statusMigration = statusMigration; }
+    /** Sets the stage model; a draft has no application date and keeps the legacy to-send-later flag in sync. */
+    public void applyStage(StageState state) {
+        StageState normalized = state.normalized();
+        this.stage = normalized.stage();
+        this.outcome = normalized.outcome();
+        this.waitingOn = normalized.waitingOn();
+        this.toSendLater = normalized.stage() == ApplicationStage.DRAFT;
+        if (this.toSendLater) {
+            this.applicationDate = null;
+        }
+    }
 
     public boolean isToSendLater() { return toSendLater; }
     public void setToSendLater(boolean toSendLater) { this.toSendLater = toSendLater; }

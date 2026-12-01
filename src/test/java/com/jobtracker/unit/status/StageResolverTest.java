@@ -125,4 +125,24 @@ class StageResolverTest {
                 StageInput.stage(ASSESSMENT, REJECTED, COMPANY), DATE);
         assertThat(s.waitingOn()).isNull();
     }
+
+    @Test
+    void unchangedLegacyEchoKeepsAClosedConvertedRecord() {
+        for (StageState closed : new StageState[]{
+                new StageState(OFFER, HIRED, null),
+                new StageState(APPLIED, REJECTED, null),
+                new StageState(APPLIED, com.jobtracker.entity.enums.ApplicationOutcome.WITHDREW, null)}) {
+            JobApplication app = converted(closed);
+            app.setStatus("Ghosting");
+            assertThat(StageResolver.resolve(app, StageInput.legacy(" ghosting "), DATE)).isEqualTo(closed);
+        }
+    }
+
+    @Test
+    void ghostingShortcutNeverReopensAClosedRecord() {
+        JobApplication app = converted(new StageState(ASSESSMENT, REJECTED, null));
+        app.setStatus("Rejected");
+        StageState s = StageResolver.resolve(app, StageInput.legacy("Ghosting"), DATE);
+        assertThat(s.outcome()).isEqualTo(REJECTED);
+    }
 }

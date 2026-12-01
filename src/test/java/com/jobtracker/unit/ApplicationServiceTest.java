@@ -347,7 +347,7 @@ class ApplicationServiceTest {
     }
 
     @Test
-    void create_withExplicitStage_storesNoLegacyStatus() {
+    void create_withExplicitStage_storesOnlyADisplayLegacyLabel() {
         when(securityUtils.getCurrentUser()).thenReturn(user);
         when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -356,7 +356,7 @@ class ApplicationServiceTest {
         ArgumentCaptor<JobApplication> saved = ArgumentCaptor.forClass(JobApplication.class);
         verify(applicationRepository).save(saved.capture());
         assertThat(saved.getValue().getStage()).isEqualTo(ApplicationStage.APPLIED);
-        assertThat(saved.getValue().getStatus()).isNull();
+        assertThat(saved.getValue().getStatus()).isEqualTo("RH");
         assertThat(saved.getValue().isToSendLater()).isFalse();
     }
 
@@ -452,6 +452,44 @@ class ApplicationServiceTest {
         assertThat(app.getStage()).isEqualTo(ApplicationStage.OFFER);
         assertThat(app.getOutcome()).isEqualTo(ApplicationOutcome.HIRED);
         assertThat(app.getLegacyStatus()).isNull();
+    }
+
+    @Test
+    void stageWrite_leavesADisplayOnlyLegacyLabelThatTheOldFormEchoesBackSafely() {
+        stubPatchLookup();
+        applicationService.updateStage(APP_UUID, new UpdateStageRequest(ApplicationStage.OFFER, ApplicationOutcome.HIRED, null));
+        assertThat(app.getStatus()).isEqualTo("Approved");
+
+        applicationService.update(APP_UUID, new ApplicationRequest("Software Engineer", "Recruiter", "HR",
+                "https://example.com/job", LocalDate.now(), false, false, null, app.getStatus(), false,
+                "edited note", null, null));
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.OFFER);
+        assertThat(app.getOutcome()).isEqualTo(ApplicationOutcome.HIRED);
+        assertThat(app.getNote()).isEqualTo("edited note");
+    }
+
+    @Test
+    void update_withOutcomeButNoStage_keepsTheCurrentStage() {
+        app.applyStage(new StageState(ApplicationStage.ASSESSMENT, null, null));
+        stubPatchLookup();
+
+        applicationService.update(APP_UUID, new ApplicationRequest("Software Engineer", "Recruiter", "HR",
+                "https://example.com/job", LocalDate.now(), false, false, null, null, false, "n", null, null,
+                null, ApplicationOutcome.REJECTED, null));
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.ASSESSMENT);
+        assertThat(app.getOutcome()).isEqualTo(ApplicationOutcome.REJECTED);
+        assertThat(app.getApplicationDate()).isNotNull();
+    }
+
+    @Test
+    void create_withOutcomeButNoStage_isRejected() {
+        assertThatThrownBy(() -> applicationService.create(new ApplicationRequest("Software Engineer", "Recruiter",
+                "HR", null, LocalDate.now(), false, false, null, null, false, null, null, null,
+                null, ApplicationOutcome.REJECTED, null)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("stage");
     }
 
     private void makeUnconverted(String legacy) {

@@ -12,6 +12,7 @@ import com.jobtracker.repository.ApplicationStatusRepository;
 import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.service.status.StageInput;
+import com.jobtracker.service.status.StageLabels;
 import com.jobtracker.service.status.StageResolver;
 import com.jobtracker.service.status.StageState;
 import com.jobtracker.repository.InterviewEventRepository;
@@ -258,11 +259,17 @@ public class ApplicationService {
     }
 
     private void mapRequestToEntity(ApplicationRequest request, JobApplication app) {
-        StageInput input = request.stage() != null
-                ? StageInput.stage(request.stage(), request.outcome(), request.waitingOn())
-                : StageInput.legacy(request.status());
+        StageInput input;
+        if (request.stage() != null) {
+            input = StageInput.stage(request.stage(), request.outcome(), request.waitingOn());
+        } else if (request.outcome() != null || request.waitingOn() != null) {
+            // Closing or re-assigning the wait without naming a stage keeps the current one (400 on create).
+            input = StageInput.stage(app.getStage(), request.outcome(), request.waitingOn());
+        } else {
+            input = StageInput.legacy(request.status());
+        }
         boolean draft = input.stageProvided()
-                ? request.stage() == ApplicationStage.DRAFT
+                ? input.stage() == ApplicationStage.DRAFT
                 : StageResolver.isDraftKeyword(request.status());
         applyStage(app, input, draft ? null : request.applicationDate());
 
@@ -353,7 +360,7 @@ public class ApplicationService {
         app.setApplicationDate(applicationDate);
         app.applyStage(state);
         if (input.stageProvided()) {
-            app.setStatus(null);
+            app.setStatus(StageLabels.legacyDisplay(state));
         } else if (input.legacyProvided()) {
             app.setStatus(StageResolver.isDraftKeyword(input.legacyStatus()) ? null : input.legacyStatus());
         }

@@ -44,10 +44,16 @@ public final class StageResolver {
         if (isDraftKeyword(legacy)) {
             return new StageState(ApplicationStage.DRAFT, null, null);
         }
+        if (current.getStage() != null && current.getStatus() != null
+                && current.getStatus().trim().equalsIgnoreCase(legacy.trim())) {
+            // A client echoing the stored legacy text back is not asking for a change.
+            return new StageState(current.getStage(), current.getOutcome(), current.getWaitingOn());
+        }
         StageState mapped = LegacyStatusMapper.map(legacy, current.getStatus(), false, date)
                 .orElseThrow(() -> new BadRequestException("Status '" + legacy + "' cannot be converted; provide a stage"));
         ApplicationStage currentStage = current.getStage();
-        boolean currentOpenStage = currentStage != null && currentStage != ApplicationStage.DRAFT;
+        boolean currentOpenStage = currentStage != null && currentStage != ApplicationStage.DRAFT
+                && current.getOutcome() == null;
         if (isGhosting(legacy) && currentOpenStage) {
             return new StageState(currentStage, null, WaitingOn.COMPANY);
         }

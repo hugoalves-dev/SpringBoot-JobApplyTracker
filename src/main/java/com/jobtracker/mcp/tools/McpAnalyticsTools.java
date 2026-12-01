@@ -7,6 +7,7 @@ import com.jobtracker.dto.application.ApplicationResponse;
 import com.jobtracker.entity.JobApplication;
 import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.ApplicationPhase;
 import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.mapper.ApplicationMapper;
 import com.jobtracker.mcp.audit.AuditMcpOperation;
@@ -109,9 +110,7 @@ public class McpAnalyticsTools {
 
         Map<String, Integer> statusBreakdown = new LinkedHashMap<>();
         for (JobApplication app : apps) {
-            String key = app.getOutcome() != null ? app.getOutcome().name()
-                    : app.getStage() != null ? app.getStage().name()
-                    : app.getLegacyStatus() != null ? app.getLegacyStatus() : String.valueOf(app.getStatus());
+            String key = String.valueOf(ApplicationPhase.key(app));
             statusBreakdown.merge(key, 1, Integer::sum);
         }
 
@@ -152,7 +151,7 @@ public class McpAnalyticsTools {
                 .map(entry -> {
                     List<JobApplication> orgApps = entry.getValue();
                     List<String> statuses = orgApps.stream()
-                            .map(JobApplication::getStatus)
+                            .map(ApplicationPhase::key)
                             .filter(Objects::nonNull)
                             .distinct()
                             .toList();

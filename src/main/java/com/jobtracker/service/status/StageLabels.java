@@ -46,6 +46,25 @@ public final class StageLabels {
 
     private StageLabels() {}
 
+    /**
+     * Display-only legacy text written on stage writes during the rollout, so the previous frontend shows something
+     * sensible and echoes back a value that StageResolver recognises as "unchanged". Never read by business logic.
+     */
+    public static String legacyDisplay(StageState state) {
+        if (state.stage() == null || state.stage() == ApplicationStage.DRAFT) return null;
+        if (state.outcome() == ApplicationOutcome.HIRED) return "Approved";
+        if (state.outcome() != null) return "Rejected";
+        return switch (state.stage()) {
+            case APPLIED -> "RH";
+            case RECRUITER_SCREEN -> "Pending HR Response";
+            case HIRING_MANAGER -> "Pending Hiring Manager Response";
+            case ASSESSMENT -> state.waitingOn() == WaitingOn.COMPANY ? "Pending Technical Test Response" : "Technical Test";
+            case INTERVIEW -> "Technical Test";
+            case OFFER -> "Offer Negotiation";
+            case DRAFT -> null;
+        };
+    }
+
     /** Label for a stage/outcome key in any case; unknown values (legacy text) are returned unchanged. */
     public static String label(String key) {
         if (key == null) return null;

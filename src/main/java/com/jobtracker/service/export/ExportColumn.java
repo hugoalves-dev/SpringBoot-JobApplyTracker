@@ -1,6 +1,7 @@
 package com.jobtracker.service.export;
 
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.service.status.ApplicationPhase;
 import com.jobtracker.exception.BadRequestException;
 
 import java.time.format.DateTimeFormatter;
@@ -27,7 +28,7 @@ public enum ExportColumn {
     RECRUITER_NAME("recruiterName", "Recruiter", JobApplication::getRecruiterName),
     PLATFORM("platform", "Platform", JobApplication::getPlatform),
     VACANCY_LINK("vacancyLink", "Vacancy link", JobApplication::getVacancyLink),
-    STATUS("status", "Status", ExportColumn::phase),
+    STATUS("status", "Status", ApplicationPhase::key),
     STAGE("stage", "Stage", app -> name(app.getStage())),
     OUTCOME("outcome", "Outcome", app -> name(app.getOutcome())),
     WAITING_ON("waitingOn", "Waiting on", app -> name(app.getWaitingOn())),
@@ -80,13 +81,6 @@ public enum ExportColumn {
     public String valueOf(JobApplication application) {
         String value = extractor.apply(application);
         return value == null ? "" : value;
-    }
-
-    /** Closed applications show their outcome, open ones their stage, unconverted ones their legacy value. */
-    private static String phase(JobApplication app) {
-        if (app.getOutcome() != null) return app.getOutcome().name();
-        if (app.getStage() != null) return app.getStage().name();
-        return app.getLegacyStatus() != null ? app.getLegacyStatus() : app.getStatus();
     }
 
     private static String name(Enum<?> value) {

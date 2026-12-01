@@ -1,6 +1,10 @@
 package com.jobtracker.config;
 
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.WaitingOn;
+import com.jobtracker.service.status.StageState;
 import com.jobtracker.entity.User;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.UserRepository;
@@ -78,7 +82,8 @@ public class FakeDataSeeder implements CommandLineRunner {
         application.setApplicationDate(LocalDate.now().minusDays(random.nextInt(1, 365)));
         application.setRhAcceptedConnection(random.nextBoolean());
         application.setInterviewScheduled(interviewScheduled);
-        application.setStatus(randomStatus());
+        application.setStatus(null);
+        application.applyStage(randomStage());
         application.setRecruiterDmReminderEnabled(reminderEnabled);
 
         if (interviewScheduled) {
@@ -94,13 +99,13 @@ public class FakeDataSeeder implements CommandLineRunner {
         return application;
     }
 
-    private static final String[] STATUSES = {
-        "RH", "Pending HR Response", "Pending Hiring Manager Response",
-        "Technical Test", "Pending Technical Test Response",
-        "Offer Negotiation", "Ghosting", "Rejected", "Approved"
-    };
-
-    private String randomStatus() {
-        return STATUSES[ThreadLocalRandom.current().nextInt(STATUSES.length)];
+    private StageState randomStage() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        ApplicationStage[] stages = ApplicationStage.values();
+        ApplicationStage stage = stages[random.nextInt(1, stages.length)];
+        ApplicationOutcome outcome = random.nextInt(3) == 0
+                ? (stage == ApplicationStage.OFFER ? ApplicationOutcome.HIRED : ApplicationOutcome.REJECTED)
+                : null;
+        return new StageState(stage, outcome, outcome == null ? WaitingOn.COMPANY : null);
     }
 }

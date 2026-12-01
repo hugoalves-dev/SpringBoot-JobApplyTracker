@@ -83,7 +83,7 @@ class ApplicationServiceTest {
         ApplicationResponse result = applicationService.create(request);
         assertThat(result.id()).isEqualTo(APP_UUID);
         verify(applicationRepository).save(any(JobApplication.class));
-        verify(interviewMetricsService).recordStatusTransition(app, null, "RH");
+        verify(interviewMetricsService).recordStageTransition(app, null, ApplicationStage.APPLIED);
         verify(gamificationService).onApplicationCreated(app);
     }
 
@@ -115,8 +115,8 @@ class ApplicationServiceTest {
 
         ApplicationResponse result = applicationService.update(APP_UUID, request);
         assertThat(result).isNotNull();
-        verify(gamificationService).onApplicationUpdated(eq(app), eq("RH"), eq(false), eq("Follow up this week"));
-        verify(interviewMetricsService).recordStatusTransition(app, "RH", "RH");
+        verify(gamificationService).onApplicationUpdated(eq(app), eq(ApplicationStage.APPLIED), eq(false), eq("Follow up this week"));
+        verify(interviewMetricsService).recordStageTransition(app, ApplicationStage.APPLIED, ApplicationStage.APPLIED);
     }
 
     @Test
@@ -130,8 +130,8 @@ class ApplicationServiceTest {
         ApplicationResponse result = applicationService.updateStatus(APP_UUID, statusRequest);
         assertThat(result).isNotNull();
         assertThat(app.getStatus()).isEqualTo("RH");
-        verify(interviewMetricsService).recordStatusTransition(app, "RH", "RH");
-        verify(gamificationService).onApplicationStatusUpdated(app, "RH");
+        verify(interviewMetricsService).recordStageTransition(app, ApplicationStage.APPLIED, ApplicationStage.APPLIED);
+        verify(gamificationService).onApplicationStageUpdated(app, ApplicationStage.APPLIED);
     }
 
     @Test
@@ -339,7 +339,7 @@ class ApplicationServiceTest {
         applicationService.patch(APP_UUID, request);
 
         assertThat(app.getStatus()).isEqualTo("Technical Test");
-        verify(interviewMetricsService).recordStatusTransition(app, "RH", "Technical Test");
+        verify(interviewMetricsService).recordStageTransition(app, ApplicationStage.APPLIED, ApplicationStage.ASSESSMENT);
     }
 
     @Test

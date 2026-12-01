@@ -34,10 +34,17 @@ public interface ApplicationRepository extends JpaRepository<JobApplication, UUI
     @Query("SELECT COUNT(a) FROM JobApplication a WHERE a.user.id = :userId AND a.status = :status AND a.archived = false")
     long countByUserIdAndStatusAndArchivedFalse(@Param("userId") UUID userId, @Param("status") String status);
 
-    @Query("SELECT COUNT(a) FROM JobApplication a WHERE a.user.id = :userId AND a.status IS NOT NULL AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.archived = false")
+    @Query("SELECT COUNT(a) FROM JobApplication a WHERE a.user.id = :userId AND a.toSendLater = false AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.archived = false")
     long countPendingDmRemindersByUserId(@Param("userId") UUID userId);
 
-    long countByUserIdAndStatusIsNullAndArchivedFalse(UUID userId);
+    long countByUserIdAndToSendLaterTrueAndArchivedFalse(UUID userId);
+
+    long countByUserIdAndOutcomeAndArchivedFalse(UUID userId, ApplicationOutcome outcome);
+
+    @Query("SELECT COUNT(a) FROM JobApplication a WHERE a.user.id = :userId AND a.archived = false " +
+           "AND a.stage IS NOT NULL AND a.stage <> com.jobtracker.entity.enums.ApplicationStage.DRAFT " +
+           "AND a.outcome IS NULL AND (a.waitingOn IS NULL OR a.waitingOn <> com.jobtracker.entity.enums.WaitingOn.CANDIDATE)")
+    long countWaitingOnCompany(@Param("userId") UUID userId);
 
     @Query("SELECT COUNT(a) FROM JobApplication a WHERE a.user.id = :userId AND a.applicationDate >= :fromDate AND a.archived = false")
     long countByUserIdAndApplicationDateSince(@Param("userId") UUID userId, @Param("fromDate") java.time.LocalDate fromDate);
@@ -50,10 +57,10 @@ public interface ApplicationRepository extends JpaRepository<JobApplication, UUI
 
     List<JobApplication> findAllByUser_IdAndArchivedFalse(UUID userId);
 
-    @Query("SELECT a FROM JobApplication a WHERE a.user.id = :userId AND a.status IS NOT NULL AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.createdAt > :reminderThreshold AND a.archived = false ORDER BY a.createdAt ASC")
+    @Query("SELECT a FROM JobApplication a WHERE a.user.id = :userId AND a.toSendLater = false AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.createdAt > :reminderThreshold AND a.archived = false ORDER BY a.createdAt ASC")
     List<JobApplication> findUpcomingByUserId(@Param("userId") UUID userId, @Param("reminderThreshold") LocalDateTime reminderThreshold);
 
-    @Query("SELECT a FROM JobApplication a WHERE a.user.id = :userId AND a.status IS NOT NULL AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.createdAt <= :reminderThreshold AND a.createdAt > :expireThreshold AND a.archived = false ORDER BY a.createdAt ASC")
+    @Query("SELECT a FROM JobApplication a WHERE a.user.id = :userId AND a.toSendLater = false AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.createdAt <= :reminderThreshold AND a.createdAt > :expireThreshold AND a.archived = false ORDER BY a.createdAt ASC")
     List<JobApplication> findOverdueByUserId(@Param("userId") UUID userId, @Param("reminderThreshold") LocalDateTime reminderThreshold, @Param("expireThreshold") LocalDateTime expireThreshold);
 
     /** Same terms as {@code GhostingPolicy#isGhosting}. */

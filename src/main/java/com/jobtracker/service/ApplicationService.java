@@ -84,7 +84,7 @@ public class ApplicationService {
             mapRequestToEntity(request, app);
             app.setUser(securityUtils.getCurrentUser());
             JobApplication saved = applicationRepository.save(app);
-            interviewMetricsService.recordStatusTransition(saved, null, saved.getStatus());
+            interviewMetricsService.recordStageTransition(saved, null, saved.getStage());
             gamificationService.onApplicationCreated(saved);
             return applicationMapper.toResponse(saved);
         } catch (Exception e) {
@@ -108,13 +108,13 @@ public class ApplicationService {
         UUID userId = securityUtils.getCurrentUserId();
         JobApplication app = applicationRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
-        String previousStatus = app.getStatus();
+        ApplicationStage previousStage = app.getStage();
         boolean previousInterviewScheduled = app.isInterviewScheduled();
         String previousNote = app.getNote();
         mapRequestToEntity(request, app);
         JobApplication saved = applicationRepository.save(app);
-        interviewMetricsService.recordStatusTransition(saved, previousStatus, saved.getStatus());
-        gamificationService.onApplicationUpdated(saved, previousStatus, previousInterviewScheduled, previousNote);
+        interviewMetricsService.recordStageTransition(saved, previousStage, saved.getStage());
+        gamificationService.onApplicationUpdated(saved, previousStage, previousInterviewScheduled, previousNote);
         return applicationMapper.toResponse(saved);
     }
 
@@ -123,13 +123,13 @@ public class ApplicationService {
         UUID userId = securityUtils.getCurrentUserId();
         JobApplication app = applicationRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
-        String previousStatus = app.getStatus();
+        ApplicationStage previousStage = app.getStage();
         boolean previousInterviewScheduled = app.isInterviewScheduled();
         String previousNote = app.getNote();
         applyPatchToEntity(request, app);
         JobApplication saved = applicationRepository.save(app);
-        interviewMetricsService.recordStatusTransition(saved, previousStatus, saved.getStatus());
-        gamificationService.onApplicationUpdated(saved, previousStatus, previousInterviewScheduled, previousNote);
+        interviewMetricsService.recordStageTransition(saved, previousStage, saved.getStage());
+        gamificationService.onApplicationUpdated(saved, previousStage, previousInterviewScheduled, previousNote);
         return applicationMapper.toResponse(saved);
     }
 
@@ -138,12 +138,12 @@ public class ApplicationService {
         UUID userId = securityUtils.getCurrentUserId();
         JobApplication app = applicationRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
-        String previousStatus = app.getStatus();
+        ApplicationStage previousStage = app.getStage();
         applyStage(app, StageInput.legacy(request.status()),
                 StageResolver.isDraftKeyword(request.status()) ? null : app.getApplicationDate());
         JobApplication saved = applicationRepository.save(app);
-        interviewMetricsService.recordStatusTransition(saved, previousStatus, saved.getStatus());
-        gamificationService.onApplicationStatusUpdated(saved, previousStatus);
+        interviewMetricsService.recordStageTransition(saved, previousStage, saved.getStage());
+        gamificationService.onApplicationStageUpdated(saved, previousStage);
         return applicationMapper.toResponse(saved);
     }
 
@@ -152,12 +152,12 @@ public class ApplicationService {
         UUID userId = securityUtils.getCurrentUserId();
         JobApplication app = applicationRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
-        String previousStatus = app.getStatus();
+        ApplicationStage previousStage = app.getStage();
         applyStage(app, StageInput.stage(request.stage(), request.outcome(), request.waitingOn()),
                 request.stage() == ApplicationStage.DRAFT ? null : app.getApplicationDate());
         JobApplication saved = applicationRepository.save(app);
-        interviewMetricsService.recordStatusTransition(saved, previousStatus, saved.getStatus());
-        gamificationService.onApplicationStatusUpdated(saved, previousStatus);
+        interviewMetricsService.recordStageTransition(saved, previousStage, saved.getStage());
+        gamificationService.onApplicationStageUpdated(saved, previousStage);
         return applicationMapper.toResponse(saved);
     }
 

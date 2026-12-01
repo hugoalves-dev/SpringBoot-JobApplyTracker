@@ -19,6 +19,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.Spy;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.GhostingPolicy;
+import com.jobtracker.service.status.StageState;
+import java.time.Clock;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -54,6 +59,9 @@ class GamificationServiceTest {
 
     @Mock
     private SecurityUtils securityUtils;
+
+    @Spy
+    private GhostingPolicy ghostingPolicy = new GhostingPolicy(Clock.systemDefaultZone(), 30);
 
     @InjectMocks
     private GamificationService gamificationService;
@@ -115,11 +123,11 @@ class GamificationServiceTest {
 
     @Test
     void onApplicationUpdated_shouldAwardInterviewOnlyOnce() {
-        JobApplication application = application("Technical Test", null);
+        JobApplication application = application(ApplicationStage.ASSESSMENT, null);
         when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        gamificationService.onApplicationStatusUpdated(application, "RH");
-        gamificationService.onApplicationStatusUpdated(application, "Technical Test");
+        gamificationService.onApplicationStageUpdated(application, ApplicationStage.APPLIED);
+        gamificationService.onApplicationStageUpdated(application, ApplicationStage.ASSESSMENT);
 
         assertThat(state.getCurrentXp()).isEqualTo(140);
         assertThat(application.isInterviewProgressXpAwarded()).isTrue();
@@ -128,11 +136,11 @@ class GamificationServiceTest {
 
     @Test
     void onApplicationUpdated_shouldAwardNoteOnlyWhenTransitioningFromBlank() {
-        JobApplication application = application("RH", "Fresh note");
+        JobApplication application = application(ApplicationStage.APPLIED, "Fresh note");
         when(applicationRepository.save(any(JobApplication.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        gamificationService.onApplicationUpdated(application, "RH", false, null);
-        gamificationService.onApplicationUpdated(application, "RH", false, "Fresh note");
+        gamificationService.onApplicationUpdated(application, ApplicationStage.APPLIED, false, null);
+        gamificationService.onApplicationUpdated(application, ApplicationStage.APPLIED, false, "Fresh note");
 
         assertThat(state.getCurrentXp()).isEqualTo(95);
         assertThat(application.isNoteAddedXpAwarded()).isTrue();
@@ -171,12 +179,12 @@ class GamificationServiceTest {
                 .allMatch(achievement -> achievement.unlocked());
     }
 
-    private JobApplication application(String status, String note) {
+    private JobApplication application(ApplicationStage stage, String note) {
         JobApplication application = new JobApplication();
         application.setId(UUID.randomUUID());
         application.setUser(user);
         application.setApplicationDate(LocalDate.now());
-        application.setStatus(status);
+        application.applyStage(new StageState(stage, null, null));
         application.setNote(note);
         return application;
     }
@@ -191,7 +199,10 @@ class GamificationServiceTest {
         application.setUser(user);
         application.setApplicationDate(applicationDate);
         application.setCreatedAt(createdAt);
-        application.setStatus(status);
+        application.applyStage(new StageState(ApplicationStage.APPLIED, null, null));
+        if ("Ghosting".equals(status)) {
+            application.setUpdatedAt(LocalDateTime.now().minusDays(45));
+        }
         application.setRecruiterDmSentAt(dmSentAt);
         return application;
     }

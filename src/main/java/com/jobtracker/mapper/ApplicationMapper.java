@@ -2,10 +2,17 @@ package com.jobtracker.mapper;
 
 import com.jobtracker.dto.application.ApplicationResponse;
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.service.status.GhostingPolicy;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ApplicationMapper {
+
+    private final GhostingPolicy ghostingPolicy;
+
+    public ApplicationMapper(GhostingPolicy ghostingPolicy) {
+        this.ghostingPolicy = ghostingPolicy;
+    }
 
     public ApplicationResponse toResponse(JobApplication app) {
         return new ApplicationResponse(
@@ -38,7 +45,8 @@ public class ApplicationMapper {
             name(app.getStage()),
             name(app.getOutcome()),
             name(app.getWaitingOn()),
-            app.getStage() == null ? app.getLegacyStatus() : null
+            app.getStage() == null ? app.getLegacyStatus() : null,
+            ghostingPolicy.isGhosting(app)
         );
     }
 

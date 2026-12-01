@@ -81,5 +81,7 @@ public record ApplicationResponse(
         String waitingOn,
         @Schema(description = "Original legacy status, present only while the record has not been converted to a stage",
                 example = "Approved")
-        String legacyStatus
+        String legacyStatus,
+        @Schema(description = "Calculated: open, active, waiting on the company and not updated for 30 days", example = "false")
+        boolean ghosting
 ) {}

@@ -56,10 +56,12 @@ public interface ApplicationRepository extends JpaRepository<JobApplication, UUI
     @Query("SELECT a FROM JobApplication a WHERE a.user.id = :userId AND a.status IS NOT NULL AND a.recruiterDmReminderEnabled = true AND a.recruiterDmSentAt IS NULL AND a.createdAt <= :reminderThreshold AND a.createdAt > :expireThreshold AND a.archived = false ORDER BY a.createdAt ASC")
     List<JobApplication> findOverdueByUserId(@Param("userId") UUID userId, @Param("reminderThreshold") LocalDateTime reminderThreshold, @Param("expireThreshold") LocalDateTime expireThreshold);
 
-    @Query("SELECT a FROM JobApplication a WHERE a.status IS NOT NULL AND a.status NOT IN :excludedStatuses " +
-           "AND a.outcome IS NULL AND a.archived = false AND a.updatedAt < :updatedBefore")
-    List<JobApplication> findStaleActiveApplications(@Param("excludedStatuses") Collection<String> excludedStatuses,
-                                                     @Param("updatedBefore") LocalDateTime updatedBefore);
+    /** Same terms as {@code GhostingPolicy#isGhosting}. */
+    @Query("SELECT COUNT(a) FROM JobApplication a WHERE a.user.id = :userId AND a.archived = false " +
+           "AND a.stage IS NOT NULL AND a.stage <> com.jobtracker.entity.enums.ApplicationStage.DRAFT " +
+           "AND a.outcome IS NULL AND (a.waitingOn IS NULL OR a.waitingOn <> com.jobtracker.entity.enums.WaitingOn.CANDIDATE) " +
+           "AND a.updatedAt < :cutoff")
+    long countGhosting(@Param("userId") UUID userId, @Param("cutoff") LocalDateTime cutoff);
 
     List<JobApplication> findTop500ByLegacyStatusIsNullAndStageIsNullOrderByIdAsc();
 

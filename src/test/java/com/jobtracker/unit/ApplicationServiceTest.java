@@ -761,6 +761,6 @@ class ApplicationServiceTest {
         return new ApplicationResponse(id, "Software Engineer", "Recruiter", "HR",
                 "https://example.com/job", LocalDate.now(), false, false, null, "RH", null,
                 false, LocalDateTime.now(), "Follow up this week", null, false, null, null, null, null, null, null,
-                false, 0, LocalDateTime.now(), LocalDateTime.now(), null, null, null, null);
+                false, 0, LocalDateTime.now(), LocalDateTime.now(), null, null, null, null, false);
     }
 }

@@ -101,7 +101,7 @@ class ApplicationRepositoryIT extends AbstractIntegrationTest {
     void reminderQueries_shouldIgnoreApplicationsMarkedToSendLater() {
         JobApplication sendLater = buildApp("Send Later", user);
         sendLater.setStatus(null);
-        sendLater.setApplicationDate(null);
+        sendLater.applyStage(new StageState(ApplicationStage.DRAFT, null, null));
         sendLater.setRecruiterDmReminderEnabled(true);
         applicationRepository.save(sendLater);
 

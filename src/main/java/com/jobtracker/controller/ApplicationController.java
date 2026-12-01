@@ -1,6 +1,7 @@
 package com.jobtracker.controller;
 
 import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.service.status.StageCatalog;
 import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.dto.application.*;
 import com.jobtracker.service.ApplicationService;
@@ -264,6 +265,18 @@ public class ApplicationController {
     @GetMapping("/overdue")
     public ResponseEntity<List<ApplicationResponse>> getOverdue() {
         return ResponseEntity.ok(applicationService.getOverdue());
+    }
+
+    @Operation(
+        summary = "List stages, outcomes and waiting-on values",
+        description = "Stable keys of the funnel model with PT-BR labels and the entry criteria of each value",
+        responses = @ApiResponse(responseCode = "200", description = "Stage catalog",
+                content = @Content(schema = @Schema(implementation = StageCatalogResponse.class)))
+    )
+    @PreAuthorize("hasRole('USER') or hasAuthority('SCOPE_read:applications')")
+    @GetMapping("/stages")
+    public ResponseEntity<StageCatalogResponse> getStages() {
+        return ResponseEntity.ok(StageCatalog.catalog());
     }
 
     @Operation(

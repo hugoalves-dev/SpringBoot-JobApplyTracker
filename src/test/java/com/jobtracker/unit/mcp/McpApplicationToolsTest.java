@@ -1,5 +1,11 @@
 package com.jobtracker.unit.mcp;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.jobtracker.exception.BadRequestException;
+import com.jobtracker.entity.enums.WaitingOn;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.dto.application.UpdateStageRequest;
 import com.jobtracker.dto.application.ApplicationFilter;
 import com.jobtracker.dto.application.ApplicationPageResponse;
 import com.jobtracker.dto.application.ApplicationPatchRequest;
@@ -151,7 +157,7 @@ class McpApplicationToolsTest {
                 "RH",
                 Boolean.TRUE,
                 "Follow up Monday",
-                "LinkedIn");
+                "LinkedIn", null, null, null);
 
         verify(applicationService).create(captor.capture());
         ApplicationRequest req = captor.getValue();
@@ -173,7 +179,7 @@ class McpApplicationToolsTest {
         ArgumentCaptor<ApplicationRequest> captor = ArgumentCaptor.forClass(ApplicationRequest.class);
         when(applicationService.create(any())).thenReturn(applicationResponseWithId(UUID.randomUUID()));
 
-        tools.createApplication(null, "Vacancy", null, null, null, null, null, null, null, null, null, null, null);
+        tools.createApplication(null, "Vacancy", null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
         verify(applicationService).create(captor.capture());
         ApplicationRequest req = captor.getValue();
@@ -189,7 +195,7 @@ class McpApplicationToolsTest {
         when(applicationService.patch(eq(id), any())).thenReturn(applicationResponseWithId(id));
 
         tools.patchApplication(null, id.toString(), null, null, null, null, null, null, null,
-                null, null, null, null, null, null, Boolean.FALSE);
+                null, null, null, null, null, null, Boolean.FALSE, null, null, null);
 
         verify(applicationService).patch(eq(id), captor.capture());
         ApplicationPatchRequest request = captor.getValue();
@@ -208,7 +214,7 @@ class McpApplicationToolsTest {
         UUID id = UUID.randomUUID();
         ArgumentCaptor<ApplicationPatchRequest> captor = ArgumentCaptor.forClass(ApplicationPatchRequest.class);
         tools.patchApplication(null, id.toString(), null, null, null, null,
-                null, null, null, null, null, null, null, null, 0, null);
+                null, null, null, null, null, null, null, null, 0, null, null, null, null);
         verify(applicationService).patch(eq(id), captor.capture());
         assertThat(captor.getValue().hasInterviewCount()).isTrue();
         assertThat(captor.getValue().getInterviewCount()).isZero();
@@ -219,7 +225,7 @@ class McpApplicationToolsTest {
     void patchApplication_rejectsNegativeInterviewCount() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 tools.patchApplication(null, UUID.randomUUID().toString(), null, null, null, null,
-                        null, null, null, null, null, null, null, null, -1, null))
+                        null, null, null, null, null, null, null, null, -1, null, null, null, null))
                 .isInstanceOf(com.jobtracker.exception.BadRequestException.class)
                 .hasMessageContaining("interviewCount");
         org.mockito.Mockito.verifyNoInteractions(applicationService);
@@ -246,7 +252,7 @@ class McpApplicationToolsTest {
                 Boolean.TRUE,
                 "Follow up Monday",
                 "LinkedIn",
-                2, Boolean.TRUE);
+                2, Boolean.TRUE, null, null, null);
 
         verify(applicationService).patch(eq(id), captor.capture());
         ApplicationPatchRequest request = captor.getValue();
@@ -273,7 +279,7 @@ class McpApplicationToolsTest {
         when(applicationService.patch(eq(id), any())).thenReturn(expected);
 
         ApplicationResponse result = tools.patchApplication(null, id.toString(), null, null, null, null,
-                null, null, null, null, null, null, null, null, null, Boolean.FALSE);
+                null, null, null, null, null, null, null, null, null, Boolean.FALSE, null, null, null);
 
         assertThat(result).isEqualTo(expected);
     }
@@ -305,7 +311,7 @@ class McpApplicationToolsTest {
                 .filter(McpToolParam::required)
                 .count()).isEqualTo(1);
 
-        Parameter archived = parameters[parameters.length - 1];
+        Parameter archived = parameters[parameters.length - 4];
         assertThat(archived.getType()).isEqualTo(Boolean.class);
         assertThat(archived.getAnnotation(McpToolParam.class).required()).isFalse();
         assertThat(archived.getAnnotation(McpToolParam.class).description())
@@ -413,6 +419,36 @@ class McpApplicationToolsTest {
                 .filter(candidate -> candidate.getName().equals(javaMethodName))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    @Test
+    void listStatusesReturnsTheStageCatalog() {
+        assertThat(tools.listStatuses(null).stages()).hasSize(7);
+    }
+
+    @Test
+    void updateApplicationStageParsesKeysAndDelegates() {
+        UUID id = UUID.randomUUID();
+        tools.updateApplicationStage(null, id.toString(), "assessment", "REJECTED", null);
+        verify(applicationService).updateStage(id,
+                new UpdateStageRequest(ApplicationStage.ASSESSMENT, ApplicationOutcome.REJECTED, null));
+    }
+
+    @Test
+    void unknownStageKeyIsABadRequest() {
+        assertThatThrownBy(() -> tools.updateApplicationStage(null, UUID.randomUUID().toString(), "SCREENING", null, null))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("APPLIED");
+    }
+
+    @Test
+    void createApplicationPassesTheStage() {
+        tools.createApplication(null, "Vacancy", null, "Acme", null, "2026-11-30", false, false, null, null, false,
+                null, null, "APPLIED", null, "COMPANY");
+        ArgumentCaptor<ApplicationRequest> request = ArgumentCaptor.forClass(ApplicationRequest.class);
+        verify(applicationService).create(request.capture());
+        assertThat(request.getValue().stage()).isEqualTo(ApplicationStage.APPLIED);
+        assertThat(request.getValue().waitingOn()).isEqualTo(WaitingOn.COMPANY);
     }
 
     private static ApplicationResponse applicationResponseWithId(UUID id) {

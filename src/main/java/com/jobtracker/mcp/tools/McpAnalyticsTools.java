@@ -5,6 +5,9 @@ import com.jobtracker.dto.analytics.OrganizationSummary;
 import com.jobtracker.dto.analytics.WeeklySummaryResponse;
 import com.jobtracker.dto.application.ApplicationResponse;
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.mapper.ApplicationMapper;
 import com.jobtracker.mcp.audit.AuditMcpOperation;
 import com.jobtracker.repository.ApplicationRepository;
@@ -35,11 +38,14 @@ public class McpAnalyticsTools {
     private final ApplicationMapper applicationMapper;
     private final ApplicationService applicationService;
     private final SecurityUtils securityUtils;
+    private final GhostingPolicy ghostingPolicy;
 
     public McpAnalyticsTools(ApplicationRepository applicationRepository,
                               ApplicationMapper applicationMapper,
                               ApplicationService applicationService,
-                              SecurityUtils securityUtils) {
+                              SecurityUtils securityUtils,
+                              GhostingPolicy ghostingPolicy) {
+        this.ghostingPolicy = ghostingPolicy;
         this.applicationRepository = applicationRepository;
         this.applicationMapper = applicationMapper;
         this.applicationService = applicationService;
@@ -49,7 +55,9 @@ public class McpAnalyticsTools {
     @McpTool(
             name = "Get-Analytics",
             title = "Get Analytics",
-            description = "Returns aggregate analytics for the user's job applications: totals, rates, status and platform breakdown, average days to response. "
+            description = "Returns aggregate analytics for the user's job applications: totals, rates, phase and platform breakdown, average days to response. "
+                    + "statusBreakdown is keyed by outcome for closed applications and by stage for open ones. rejectionCount counts only explicit rejections "
+                    + "(not cancelled roles); ghostingCount is calculated (open, waiting on the company, no update for 30 days). "
                     + "interviewCount is the sum of completed interviews; interviewRate is the percentage of applications with at least one completed interview.",
             annotations = @McpAnnotations(
                     title = "Get Analytics",
@@ -83,17 +91,15 @@ public class McpAnalyticsTools {
         int total = apps.size();
         int interviewCount = apps.stream().mapToInt(JobApplication::getInterviewCount).sum();
         long applicationsWithInterviews = apps.stream().filter(a -> a.getInterviewCount() > 0).count();
-        int rejectionCount = (int) apps.stream().filter(a ->
-                "REJEITADO".equals(a.getStatus()) || "Rejected".equals(a.getStatus())).count();
-        int ghostingCount = (int) apps.stream().filter(a ->
-                "GHOSTING".equals(a.getStatus()) || "Ghosting".equals(a.getStatus())).count();
+        int rejectionCount = (int) apps.stream().filter(a -> a.getOutcome() == ApplicationOutcome.REJECTED).count();
+        int ghostingCount = (int) apps.stream().filter(ghostingPolicy::isGhosting).count();
 
         double interviewRate = total > 0 ? Math.round(applicationsWithInterviews * 1000.0 / total) / 10.0 : 0.0;
         double rejectionRate = total > 0 ? Math.round(rejectionCount * 1000.0 / total) / 10.0 : 0.0;
         double ghostingRate = total > 0 ? Math.round(ghostingCount * 1000.0 / total) / 10.0 : 0.0;
 
         double rawAvg = apps.stream()
-                .filter(a -> a.getStatus() != null
+                .filter(a -> a.getStage() != null && a.getStage() != ApplicationStage.DRAFT
                         && a.getApplicationDate() != null
                         && a.getUpdatedAt() != null)
                 .mapToLong(a -> ChronoUnit.DAYS.between(a.getApplicationDate(), a.getUpdatedAt().toLocalDate()))
@@ -103,7 +109,9 @@ public class McpAnalyticsTools {
 
         Map<String, Integer> statusBreakdown = new LinkedHashMap<>();
         for (JobApplication app : apps) {
-            String key = app.getStatus() != null ? app.getStatus() : "To Send Later";
+            String key = app.getOutcome() != null ? app.getOutcome().name()
+                    : app.getStage() != null ? app.getStage().name()
+                    : app.getLegacyStatus() != null ? app.getLegacyStatus() : String.valueOf(app.getStatus());
             statusBreakdown.merge(key, 1, Integer::sum);
         }
 

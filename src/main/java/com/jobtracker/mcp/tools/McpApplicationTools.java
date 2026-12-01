@@ -17,6 +17,13 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.stereotype.Component;
 
+import com.jobtracker.dto.application.StageCatalogResponse;
+import com.jobtracker.dto.application.UpdateStageRequest;
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.WaitingOn;
+import com.jobtracker.exception.BadRequestException;
+import com.jobtracker.service.status.StageCatalog;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -35,7 +42,8 @@ public class McpApplicationTools {
     @McpTool(
             name = "List-Statuses",
             title = "List Statuses",
-            description = "Returns all valid application status values. ALWAYS call this before setting any status. Never hardcode or assume status values.",
+            description = "Returns the funnel model: valid stage, outcome and waitingOn keys with labels and entry criteria. "
+                    + "Call it before setting a stage. A sent application is stage APPLIED; it implies no recruiter contact.",
             annotations = @McpAnnotations(
                     title = "List Statuses",
                     readOnlyHint = true,
@@ -43,8 +51,8 @@ public class McpApplicationTools {
                     idempotentHint = true,
                     openWorldHint = false))
     @AuditMcpOperation(action = "List-Statuses")
-    public List<String> listStatuses(McpSyncRequestContext ctx) {
-        return applicationService.listStatuses();
+    public StageCatalogResponse listStatuses(McpSyncRequestContext ctx) {
+        return StageCatalog.catalog();
     }
 
     // --- Read tools ---
@@ -62,7 +70,7 @@ public class McpApplicationTools {
     @AuditMcpOperation(action = "List-Applications")
     public ApplicationPageResponse listApplications(
             McpSyncRequestContext ctx,
-            @McpToolParam(required = false, description = "Status filter — display name, e.g. 'RH' or 'Teste Técnico'") String status,
+            @McpToolParam(required = false, description = "Phase filter: stage key (e.g. ASSESSMENT), outcome key (e.g. REJECTED), TO_SEND_LATER for drafts or Ghosting") String status,
             @McpToolParam(required = false, description = "Recruiter name partial match") String recruiterName,
             @McpToolParam(required = false, description = "Application date range start yyyy-MM-dd (inclusive)") String applicationDateFrom,
             @McpToolParam(required = false, description = "Application date range end yyyy-MM-dd (inclusive)") String applicationDateTo,
@@ -159,10 +167,13 @@ public class McpApplicationTools {
             @McpToolParam(required = true, description = "Whether the recruiter accepted a LinkedIn connection") Boolean rhAcceptedConnection,
             @McpToolParam(required = true, description = "Whether an interview has been scheduled") Boolean interviewScheduled,
             @McpToolParam(required = false, description = "Next follow-up date/time yyyy-MM-ddTHH:mm:ss") String nextStepDateTime,
-            @McpToolParam(required = false, description = "Status display name — omit for no status") String status,
+            @McpToolParam(required = false, description = "Legacy status name, used only when stage is omitted") String status,
             @McpToolParam(required = true, description = "Whether a DM reminder to the recruiter is enabled") Boolean recruiterDmReminderEnabled,
             @McpToolParam(required = false, description = "Personal notes about this application") String note,
-            @McpToolParam(required = false, description = "Platform or job board where the vacancy was found, e.g. LinkedIn, Gupy, Indeed, Catho") String platform) {
+            @McpToolParam(required = false, description = "Platform or job board where the vacancy was found, e.g. LinkedIn, Gupy, Indeed, Catho") String platform,
+            @McpToolParam(required = false, description = "Funnel stage key from List-Statuses, e.g. APPLIED. Preferred over status") String stage,
+            @McpToolParam(required = false, description = "Closing outcome key: HIRED, REJECTED, ROLE_CANCELLED or WITHDREW. Omit while open") String outcome,
+            @McpToolParam(required = false, description = "Who the next move waits on: COMPANY or CANDIDATE") String waitingOn) {
         ApplicationRequest request = new ApplicationRequest(
                 vacancyName, recruiterName, organization, vacancyLink,
                 applicationDate != null ? LocalDate.parse(applicationDate) : null,
@@ -171,7 +182,10 @@ public class McpApplicationTools {
                 nextStepDateTime != null ? LocalDateTime.parse(nextStepDateTime) : null,
                 status,
                 recruiterDmReminderEnabled != null ? recruiterDmReminderEnabled : Boolean.FALSE,
-                note, platform, null);
+                note, platform, null,
+                StageCatalog.parse(ApplicationStage.class, "stage", stage),
+                StageCatalog.parse(ApplicationOutcome.class, "outcome", outcome),
+                StageCatalog.parse(WaitingOn.class, "waitingOn", waitingOn));
         return applicationService.create(request);
     }
 
@@ -197,10 +211,13 @@ public class McpApplicationTools {
             @McpToolParam(required = true, description = "Whether the recruiter accepted a LinkedIn connection") Boolean rhAcceptedConnection,
             @McpToolParam(required = true, description = "Whether an interview has been scheduled") Boolean interviewScheduled,
             @McpToolParam(required = false, description = "Next follow-up date/time yyyy-MM-ddTHH:mm:ss") String nextStepDateTime,
-            @McpToolParam(required = false, description = "Status display name") String status,
+            @McpToolParam(required = false, description = "Legacy status name, used only when stage is omitted") String status,
             @McpToolParam(required = true, description = "Whether a DM reminder to the recruiter is enabled") Boolean recruiterDmReminderEnabled,
             @McpToolParam(required = false, description = "Personal notes about this application") String note,
-            @McpToolParam(required = false, description = "Platform or job board where the vacancy was found, e.g. LinkedIn, Gupy, Indeed, Catho") String platform) {
+            @McpToolParam(required = false, description = "Platform or job board where the vacancy was found, e.g. LinkedIn, Gupy, Indeed, Catho") String platform,
+            @McpToolParam(required = false, description = "Funnel stage key from List-Statuses, e.g. APPLIED. Preferred over status") String stage,
+            @McpToolParam(required = false, description = "Closing outcome key: HIRED, REJECTED, ROLE_CANCELLED or WITHDREW. Omit while open") String outcome,
+            @McpToolParam(required = false, description = "Who the next move waits on: COMPANY or CANDIDATE") String waitingOn) {
         ApplicationRequest request = new ApplicationRequest(
                 vacancyName, recruiterName, organization, vacancyLink,
                 applicationDate != null ? LocalDate.parse(applicationDate) : null,
@@ -209,7 +226,10 @@ public class McpApplicationTools {
                 nextStepDateTime != null ? LocalDateTime.parse(nextStepDateTime) : null,
                 status,
                 recruiterDmReminderEnabled != null ? recruiterDmReminderEnabled : Boolean.FALSE,
-                note, platform, null);
+                note, platform, null,
+                StageCatalog.parse(ApplicationStage.class, "stage", stage),
+                StageCatalog.parse(ApplicationOutcome.class, "outcome", outcome),
+                StageCatalog.parse(WaitingOn.class, "waitingOn", waitingOn));
         return applicationService.update(UUID.fromString(id), request);
     }
 
@@ -241,12 +261,15 @@ public class McpApplicationTools {
             @McpToolParam(required = false, description = "Whether the recruiter accepted a LinkedIn connection") Boolean rhAcceptedConnection,
             @McpToolParam(required = false, description = "Whether an interview has been scheduled") Boolean interviewScheduled,
             @McpToolParam(required = false, description = "Next follow-up date/time yyyy-MM-ddTHH:mm:ss") String nextStepDateTime,
-            @McpToolParam(required = false, description = "Status display name from List-Statuses") String status,
+            @McpToolParam(required = false, description = "Legacy status name, used only when stage is omitted") String status,
             @McpToolParam(required = false, description = "Whether a DM reminder to the recruiter is enabled") Boolean recruiterDmReminderEnabled,
             @McpToolParam(required = false, description = "Personal notes about this application") String note,
             @McpToolParam(required = false, description = "Platform or job board where the vacancy was found, e.g. LinkedIn, Gupy, Indeed, Catho") String platform,
             @McpToolParam(required = false, description = "Absolute number of completed interviews for this application, integer >= 0. Omit to preserve. Repeating the same total is idempotent; this does not award XP.") Integer interviewCount,
-            @McpToolParam(required = false, description = "true to archive the application, false to restore it to the active list. Independent of status.") Boolean archived) {
+            @McpToolParam(required = false, description = "true to archive the application, false to restore it to the active list. Independent of status.") Boolean archived,
+            @McpToolParam(required = false, description = "Funnel stage key from List-Statuses, e.g. APPLIED. Preferred over status") String stage,
+            @McpToolParam(required = false, description = "Closing outcome key: HIRED, REJECTED, ROLE_CANCELLED or WITHDREW. Omit while open") String outcome,
+            @McpToolParam(required = false, description = "Who the next move waits on: COMPANY or CANDIDATE") String waitingOn) {
         ApplicationPatchRequest request = new ApplicationPatchRequest();
         if (vacancyName != null) request.setVacancyName(vacancyName);
         if (recruiterName != null) request.setRecruiterName(recruiterName);
@@ -262,13 +285,16 @@ public class McpApplicationTools {
         if (platform != null) request.setPlatform(platform);
         if (interviewCount != null) request.setInterviewCount(interviewCount);
         if (archived != null) request.setArchived(archived);
+        if (stage != null) request.setStage(StageCatalog.parse(ApplicationStage.class, "stage", stage));
+        if (outcome != null) request.setOutcome(StageCatalog.parse(ApplicationOutcome.class, "outcome", outcome));
+        if (waitingOn != null) request.setWaitingOn(StageCatalog.parse(WaitingOn.class, "waitingOn", waitingOn));
         return applicationService.patch(UUID.fromString(id), request);
     }
 
     @McpTool(
             name = "Update-Application-Status",
             title = "Update Application Status",
-            description = "Update only the status of an existing job application. IMPORTANT: Call List-Statuses first to get valid status values. "
+            description = "Legacy: update an application through a legacy status name. Prefer Update-Application-Stage. "
                     + "Updating a terminal status does not archive the application. Rejection intent, including Rejected, retorno negativo, "
                     + "não avançou, não passou, empresa recusou, or dar baixa with a rejection message, requires this status only mutation. "
                     + "Never call Archive-Application unless the user separately requests archival.",
@@ -284,6 +310,34 @@ public class McpApplicationTools {
             @McpToolParam(required = true, description = "Application UUID") String id,
             @McpToolParam(required = true, description = "New status display name") String status) {
         return applicationService.updateStatus(UUID.fromString(id), new UpdateStatusRequest(status));
+    }
+
+    @McpTool(
+            name = "Update-Application-Stage",
+            title = "Update Application Stage",
+            description = "Set the funnel stage of an application, optionally closing it with an outcome. Call List-Statuses for the keys. "
+                    + "REJECTED is only an explicit rejection; a cancelled or frozen role is ROLE_CANCELLED; the candidate giving up is WITHDREW. "
+                    + "HIRED requires stage OFFER. Closing an application never archives it; call Archive-Application only when the user asks.",
+            annotations = @McpAnnotations(
+                    title = "Update Application Stage",
+                    readOnlyHint = false,
+                    destructiveHint = false,
+                    idempotentHint = true,
+                    openWorldHint = false))
+    @AuditMcpOperation(action = "Update-Application-Stage")
+    public ApplicationResponse updateApplicationStage(
+            McpSyncRequestContext ctx,
+            @McpToolParam(required = true, description = "Application UUID") String id,
+            @McpToolParam(required = true, description = "Stage key, e.g. ASSESSMENT") String stage,
+            @McpToolParam(required = false, description = "Outcome key when closing: HIRED, REJECTED, ROLE_CANCELLED, WITHDREW") String outcome,
+            @McpToolParam(required = false, description = "COMPANY or CANDIDATE") String waitingOn) {
+        ApplicationStage parsedStage = StageCatalog.parse(ApplicationStage.class, "stage", stage);
+        if (parsedStage == null) {
+            throw new BadRequestException("stage is required. Valid values: " + java.util.Arrays.toString(ApplicationStage.values()));
+        }
+        return applicationService.updateStage(UUID.fromString(id), new UpdateStageRequest(parsedStage,
+                StageCatalog.parse(ApplicationOutcome.class, "outcome", outcome),
+                StageCatalog.parse(WaitingOn.class, "waitingOn", waitingOn)));
     }
 
     @McpTool(

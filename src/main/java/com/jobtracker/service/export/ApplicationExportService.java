@@ -7,6 +7,7 @@ import com.jobtracker.entity.enums.ExportFormat;
 import com.jobtracker.exception.BadRequestException;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.ApplicationSpecifications;
+import com.jobtracker.service.status.GhostingPolicy;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.slf4j.Logger;
@@ -53,6 +54,7 @@ public class ApplicationExportService {
 
     private final ApplicationRepository applicationRepository;
     private final ExportProperties properties;
+    private final GhostingPolicy ghostingPolicy;
     private final Map<ExportFormat, ExportWriter> writers;
 
     @PersistenceContext
@@ -60,7 +62,9 @@ public class ApplicationExportService {
 
     public ApplicationExportService(ApplicationRepository applicationRepository,
                                     ExportProperties properties,
-                                    List<ExportWriter> writers) {
+                                    List<ExportWriter> writers,
+                                    GhostingPolicy ghostingPolicy) {
+        this.ghostingPolicy = ghostingPolicy;
         this.applicationRepository = applicationRepository;
         this.properties = properties;
         this.writers = writers.stream()
@@ -81,7 +85,7 @@ public class ApplicationExportService {
         }
 
         List<ExportColumn> columns = ExportColumn.resolve(columnKeys);
-        Specification<JobApplication> spec = ApplicationSpecifications.forExport(userId, filters);
+        Specification<JobApplication> spec = ApplicationSpecifications.forExport(userId, filters, ghostingPolicy.cutoff());
         AtomicBoolean truncated = new AtomicBoolean(false);
 
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();

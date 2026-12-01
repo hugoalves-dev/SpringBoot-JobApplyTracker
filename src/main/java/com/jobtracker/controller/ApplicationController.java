@@ -1,5 +1,7 @@
 package com.jobtracker.controller;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.dto.application.*;
 import com.jobtracker.service.ApplicationService;
 import com.jobtracker.service.LinkMetadataService;
@@ -209,7 +211,7 @@ public class ApplicationController {
     @GetMapping
     public ResponseEntity<ApplicationPageResponse> getAll(
             @Parameter(description = "Global free-text search across all fields") @RequestParam(required = false) String search,
-            @Parameter(description = "Filter by status") @RequestParam(required = false) String status,
+            @Parameter(description = "Stage/outcome key or legacy status name") @RequestParam(required = false) String status,
             @Parameter(description = "Filter by vacancy name") @RequestParam(required = false) String vacancyName,
             @Parameter(description = "Filter by recruiter name") @RequestParam(required = false) String recruiterName,
             @Parameter(description = "Filter by organization") @RequestParam(required = false) String organization,
@@ -226,13 +228,17 @@ public class ApplicationController {
             @Parameter(description = "Minimum interview count (inclusive)") @RequestParam(required = false) Integer interviewCountMin,
             @Parameter(description = "Maximum interview count (inclusive)") @RequestParam(required = false) Integer interviewCountMax,
             @Parameter(description = "Filter by archived flag (defaults to false)") @RequestParam(required = false) Boolean archived,
+            @Parameter(description = "Filter by funnel stage") @RequestParam(required = false) ApplicationStage stage,
+            @Parameter(description = "Filter by closing outcome") @RequestParam(required = false) ApplicationOutcome outcome,
+            @Parameter(description = "Only applications currently counted as ghosting") @RequestParam(required = false) Boolean ghosting,
             @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(defaultValue = "10") int size,
             @Parameter(description = "Sort field") @RequestParam(required = false) String sort) {
         ApplicationFilter filter = new ApplicationFilter(search, status, vacancyName, recruiterName,
                 organization, note, platform, applicationDateFrom, applicationDateTo,
                 nextStepDateFrom, nextStepDateTo, interviewScheduled, recruiterDmReminderEnabled,
-                rhAcceptedConnection, toSendLater, interviewCountMin, interviewCountMax, archived);
+                rhAcceptedConnection, toSendLater, interviewCountMin, interviewCountMax, archived,
+                stage, outcome, ghosting);
         return ResponseEntity.ok(applicationService.getAll(filter, page, size, sort));
     }
 

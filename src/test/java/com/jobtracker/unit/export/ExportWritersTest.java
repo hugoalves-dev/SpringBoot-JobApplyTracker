@@ -87,13 +87,14 @@ class ExportWritersTest {
     }
 
     @Test
-    void csv_shouldWriteToSendLaterForDrafts() throws Exception {
+    void csv_shouldWriteDraftStageForDrafts() throws Exception {
         JobApplication draft = application("Draft", "ACME");
         draft.setStatus(null);
+        draft.applyStage(new com.jobtracker.service.status.StageState(com.jobtracker.entity.enums.ApplicationStage.DRAFT, null, null));
 
         String content = writeCsvAsString(List.of(ExportColumn.STATUS), draft);
 
-        assertThat(content).contains("TO_SEND_LATER");
+        assertThat(content).contains("DRAFT");
     }
 
     @Test

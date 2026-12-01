@@ -27,7 +27,10 @@ public enum ExportColumn {
     RECRUITER_NAME("recruiterName", "Recruiter", JobApplication::getRecruiterName),
     PLATFORM("platform", "Platform", JobApplication::getPlatform),
     VACANCY_LINK("vacancyLink", "Vacancy link", JobApplication::getVacancyLink),
-    STATUS("status", "Status", app -> app.getStatus() == null ? "TO_SEND_LATER" : app.getStatus()),
+    STATUS("status", "Status", ExportColumn::phase),
+    STAGE("stage", "Stage", app -> name(app.getStage())),
+    OUTCOME("outcome", "Outcome", app -> name(app.getOutcome())),
+    WAITING_ON("waitingOn", "Waiting on", app -> name(app.getWaitingOn())),
     APPLICATION_DATE("applicationDate", "Application date",
             app -> app.getApplicationDate() == null ? "" : app.getApplicationDate().format(Formats.DATE)),
     NEXT_STEP_DATE_TIME("nextStepDateTime", "Next step",
@@ -77,6 +80,17 @@ public enum ExportColumn {
     public String valueOf(JobApplication application) {
         String value = extractor.apply(application);
         return value == null ? "" : value;
+    }
+
+    /** Closed applications show their outcome, open ones their stage, unconverted ones their legacy value. */
+    private static String phase(JobApplication app) {
+        if (app.getOutcome() != null) return app.getOutcome().name();
+        if (app.getStage() != null) return app.getStage().name();
+        return app.getLegacyStatus() != null ? app.getLegacyStatus() : app.getStatus();
+    }
+
+    private static String name(Enum<?> value) {
+        return value == null ? "" : value.name();
     }
 
     public static List<ExportColumn> defaults() {

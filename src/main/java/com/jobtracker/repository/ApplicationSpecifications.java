@@ -3,6 +3,10 @@ package com.jobtracker.repository;
 import com.jobtracker.dto.application.ApplicationFilter;
 import com.jobtracker.dto.export.ExportFilters;
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.WaitingOn;
+import com.jobtracker.service.status.StatusFilterTranslator;
+import java.time.LocalDateTime;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -29,7 +33,7 @@ public final class ApplicationSpecifications {
     }
 
     /** Predicates used by {@code GET /api/v1/applications}. Archived defaults to {@code false}. */
-    public static Specification<JobApplication> forFilter(UUID userId, ApplicationFilter filter) {
+    public static Specification<JobApplication> forFilter(UUID userId, ApplicationFilter filter, LocalDateTime ghostingCutoff) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("user").get("id"), userId));
@@ -39,7 +43,16 @@ public final class ApplicationSpecifications {
             addSearch(predicates, cb, root, filter.search());
 
             if (StringUtils.hasText(filter.status())) {
-                predicates.add(statusPredicate(cb, root, filter.status()));
+                predicates.add(statusPredicate(cb, root, filter.status(), ghostingCutoff));
+            }
+            if (filter.stage() != null) {
+                predicates.add(cb.equal(root.get("stage"), filter.stage()));
+            }
+            if (filter.outcome() != null) {
+                predicates.add(cb.equal(root.get("outcome"), filter.outcome()));
+            }
+            if (Boolean.TRUE.equals(filter.ghosting())) {
+                predicates.add(ghosting(cb, root, ghostingCutoff));
             }
 
             addLike(predicates, cb, root, "vacancyName", filter.vacancyName());
@@ -89,7 +102,7 @@ public final class ApplicationSpecifications {
      * {@link #forFilter} is the archive default: an export with {@code archived = null} covers both
      * active and archived applications, because an export is a backup of everything the user owns.
      */
-    public static Specification<JobApplication> forExport(UUID userId, ExportFilters filters) {
+    public static Specification<JobApplication> forExport(UUID userId, ExportFilters filters, LocalDateTime ghostingCutoff) {
         ExportFilters safeFilters = filters != null ? filters : ExportFilters.empty();
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -106,9 +119,16 @@ public final class ApplicationSpecifications {
                     .toList();
             if (!statuses.isEmpty()) {
                 Predicate[] statusPredicates = statuses.stream()
-                        .map(status -> statusPredicate(cb, root, status))
+                        .map(status -> statusPredicate(cb, root, status, ghostingCutoff))
                         .toArray(Predicate[]::new);
                 predicates.add(cb.or(statusPredicates));
+            }
+
+            if (safeFilters.stage() != null && !safeFilters.stage().isEmpty()) {
+                predicates.add(root.get("stage").in(safeFilters.stage()));
+            }
+            if (safeFilters.outcome() != null && !safeFilters.outcome().isEmpty()) {
+                predicates.add(root.get("outcome").in(safeFilters.outcome()));
             }
 
             addLike(predicates, cb, root, "organization", safeFilters.organization());
@@ -128,10 +148,27 @@ public final class ApplicationSpecifications {
         };
     }
 
-    private static Predicate statusPredicate(CriteriaBuilder cb, Root<JobApplication> root, String status) {
-        return TO_SEND_LATER_STATUS.equalsIgnoreCase(status)
-                ? cb.isNull(root.get("status"))
-                : cb.equal(root.get("status"), status);
+    private static Predicate statusPredicate(CriteriaBuilder cb, Root<JobApplication> root, String status,
+                                             LocalDateTime ghostingCutoff) {
+        StatusFilterTranslator.Target target = StatusFilterTranslator.translate(status);
+        return switch (target.kind()) {
+            case DRAFT -> cb.isTrue(root.get("toSendLater"));
+            case GHOSTING -> ghosting(cb, root, ghostingCutoff);
+            case STAGE -> cb.and(cb.equal(root.get("stage"), target.stage()), cb.isNull(root.get("outcome")));
+            case OUTCOME -> cb.equal(root.get("outcome"), target.outcome());
+            case LEGACY -> cb.and(cb.isNull(root.get("stage")), cb.equal(root.get("legacyStatus"), target.legacy()));
+        };
+    }
+
+    /** Same terms as {@code GhostingPolicy#isGhosting}. */
+    private static Predicate ghosting(CriteriaBuilder cb, Root<JobApplication> root, LocalDateTime cutoff) {
+        return cb.and(
+                cb.isFalse(root.get("archived")),
+                cb.isNotNull(root.get("stage")),
+                cb.notEqual(root.get("stage"), ApplicationStage.DRAFT),
+                cb.isNull(root.get("outcome")),
+                cb.or(cb.isNull(root.get("waitingOn")), cb.notEqual(root.get("waitingOn"), WaitingOn.CANDIDATE)),
+                cb.lessThan(root.get("updatedAt"), cutoff));
     }
 
     /** Global free-text search: match the query against every meaningful text column. */
@@ -147,7 +184,10 @@ public final class ApplicationSpecifications {
                 cb.like(cb.lower(root.get("organization")), like),
                 cb.like(cb.lower(root.get("note")), like),
                 cb.like(cb.lower(root.get("platform")), like),
-                cb.like(cb.lower(root.get("status")), like)
+                cb.like(cb.lower(root.get("status")), like),
+                cb.like(cb.lower(root.get("legacyStatus")), like),
+                cb.like(cb.lower(root.get("stage").as(String.class)), like),
+                cb.like(cb.lower(root.get("outcome").as(String.class)), like)
         ));
     }
 

@@ -7,6 +7,7 @@ import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
 import org.mockito.ArgumentCaptor;
 import com.jobtracker.dto.application.UpdateStageRequest;
+import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.service.status.StageState;
 import com.jobtracker.exception.BadRequestException;
 import com.jobtracker.exception.ResourceNotFoundException;
@@ -58,6 +59,9 @@ class ApplicationServiceTest {
     @Mock private InterviewMetricsService interviewMetricsService;
     @Mock private SecurityUtils securityUtils;
     @Mock(answer = RETURNS_DEEP_STUBS) private Tracer tracer;
+
+    @org.mockito.Spy
+    private GhostingPolicy ghostingPolicy = new GhostingPolicy(java.time.Clock.systemDefaultZone(), 30);
 
     @InjectMocks
     private ApplicationService applicationService;

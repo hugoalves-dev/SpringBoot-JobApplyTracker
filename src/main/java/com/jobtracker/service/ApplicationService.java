@@ -10,6 +10,7 @@ import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.ApplicationSpecifications;
 import com.jobtracker.repository.ApplicationStatusRepository;
 import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.service.status.StageInput;
 import com.jobtracker.service.status.StageResolver;
 import com.jobtracker.service.status.StageState;
@@ -48,6 +49,7 @@ public class ApplicationService {
     private final GamificationService gamificationService;
     private final InterviewMetricsService interviewMetricsService;
     private final SecurityUtils securityUtils;
+    private final GhostingPolicy ghostingPolicy;
     private final Tracer tracer;
 
     public ApplicationService(ApplicationRepository applicationRepository,
@@ -57,6 +59,7 @@ public class ApplicationService {
                               GamificationService gamificationService,
                               InterviewMetricsService interviewMetricsService,
                               SecurityUtils securityUtils,
+                              GhostingPolicy ghostingPolicy,
                               Tracer tracer) {
         this.applicationRepository = applicationRepository;
         this.applicationStatusRepository = applicationStatusRepository;
@@ -65,6 +68,7 @@ public class ApplicationService {
         this.gamificationService = gamificationService;
         this.interviewMetricsService = interviewMetricsService;
         this.securityUtils = securityUtils;
+        this.ghostingPolicy = ghostingPolicy;
         this.tracer = tracer;
     }
 
@@ -220,7 +224,7 @@ public class ApplicationService {
         Sort sortObj = buildSort(sort);
         Pageable pageable = PageRequest.of(page, size, sortObj);
 
-        Specification<JobApplication> spec = ApplicationSpecifications.forFilter(userId, filter);
+        Specification<JobApplication> spec = ApplicationSpecifications.forFilter(userId, filter, ghostingPolicy.cutoff());
 
         Page<JobApplication> resultPage = applicationRepository.findAll(spec, pageable);
 

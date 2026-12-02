@@ -2,6 +2,8 @@ package com.jobtracker.dto.application;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
 import java.time.LocalDate;
 
 /**
@@ -14,7 +16,7 @@ import java.time.LocalDate;
 public record ApplicationFilter(
         @Schema(description = "Global free-text search across vacancy name, recruiter, organization, note, platform and status")
         String search,
-        @Schema(description = "Exact status display name, or 'TO_SEND_LATER' for drafts")
+        @Schema(description = "Stage key, outcome key or legacy status name (converted to the stage model); TO_SEND_LATER means drafts, Ghosting the calculated indicator")
         String status,
         @Schema(description = "Vacancy name partial match")
         String vacancyName,
@@ -47,5 +49,27 @@ public record ApplicationFilter(
         @Schema(description = "Maximum interview count (inclusive)")
         Integer interviewCountMax,
         @Schema(description = "Filter by archived flag (defaults to false)")
-        Boolean archived
-) {}
+        Boolean archived,
+
+        @Schema(description = "Funnel stage", example = "ASSESSMENT")
+        ApplicationStage stage,
+
+        @Schema(description = "Closing outcome", example = "REJECTED")
+        ApplicationOutcome outcome,
+
+        @Schema(description = "Only applications currently counted as ghosting", example = "true")
+        Boolean ghosting
+) {
+    /** Shape without the stage filters. */
+    public ApplicationFilter(String search, String status, String vacancyName, String recruiterName,
+                             String organization, String note, String platform,
+                             LocalDate applicationDateFrom, LocalDate applicationDateTo,
+                             LocalDate nextStepDateFrom, LocalDate nextStepDateTo,
+                             Boolean interviewScheduled, Boolean recruiterDmReminderEnabled,
+                             Boolean rhAcceptedConnection, Boolean toSendLater,
+                             Integer interviewCountMin, Integer interviewCountMax, Boolean archived) {
+        this(search, status, vacancyName, recruiterName, organization, note, platform, applicationDateFrom,
+                applicationDateTo, nextStepDateFrom, nextStepDateTo, interviewScheduled, recruiterDmReminderEnabled,
+                rhAcceptedConnection, toSendLater, interviewCountMin, interviewCountMax, archived, null, null, null);
+    }
+}

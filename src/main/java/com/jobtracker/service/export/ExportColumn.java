@@ -1,6 +1,7 @@
 package com.jobtracker.service.export;
 
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.service.status.ApplicationPhase;
 import com.jobtracker.exception.BadRequestException;
 
 import java.time.format.DateTimeFormatter;
@@ -27,7 +28,10 @@ public enum ExportColumn {
     RECRUITER_NAME("recruiterName", "Recruiter", JobApplication::getRecruiterName),
     PLATFORM("platform", "Platform", JobApplication::getPlatform),
     VACANCY_LINK("vacancyLink", "Vacancy link", JobApplication::getVacancyLink),
-    STATUS("status", "Status", app -> app.getStatus() == null ? "TO_SEND_LATER" : app.getStatus()),
+    STATUS("status", "Status", ApplicationPhase::key),
+    STAGE("stage", "Stage", app -> name(app.getStage())),
+    OUTCOME("outcome", "Outcome", app -> name(app.getOutcome())),
+    WAITING_ON("waitingOn", "Waiting on", app -> name(app.getWaitingOn())),
     APPLICATION_DATE("applicationDate", "Application date",
             app -> app.getApplicationDate() == null ? "" : app.getApplicationDate().format(Formats.DATE)),
     NEXT_STEP_DATE_TIME("nextStepDateTime", "Next step",
@@ -77,6 +81,10 @@ public enum ExportColumn {
     public String valueOf(JobApplication application) {
         String value = extractor.apply(application);
         return value == null ? "" : value;
+    }
+
+    private static String name(Enum<?> value) {
+        return value == null ? "" : value.name();
     }
 
     public static List<ExportColumn> defaults() {

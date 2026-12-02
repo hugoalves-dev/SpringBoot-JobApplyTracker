@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class McpApplicationCreationRulesResource {
 
-    private static final String LAST_MODIFIED = "2026-07-29";
+    private static final String LAST_MODIFIED = "2026-12-01";
 
     @McpResource(
             uri = McpResourcesConfig.URI_APPLICATION_CREATION_RULES,
@@ -65,7 +65,10 @@ public class McpApplicationCreationRulesResource {
 
                 - applicationDate: always today's date in yyyy-MM-dd format. Never the vacancy posting date.
                 - nextStepDateTime: do not auto-fill. Set only when the user explicitly provides it.
-                - status: omit (null) for a fresh cold outreach. Use "RH" only when already in process.
+                - stage: "APPLIED" once the application was actually sent (manually, by email or automatically, e.g.
+                  DevScout); it does not imply any recruiter contact. "DRAFT" only for an application not sent yet.
+                  Never use RECRUITER_SCREEN for a fresh application or an automatic acknowledgement. Do not send the
+                  legacy status field.
                 - recruiterDmReminderEnabled: true only when a recruiter email or contact exists.
                 - rhAcceptedConnection: false unless the LinkedIn connection is confirmed accepted.
                 - interviewScheduled: false unless an interview is confirmed.

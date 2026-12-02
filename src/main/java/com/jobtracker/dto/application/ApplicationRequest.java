@@ -7,6 +7,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Pattern;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.entity.enums.WaitingOn;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -42,8 +45,8 @@ public record ApplicationRequest(
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime nextStepDateTime,
 
-        @Schema(description = "Application status", example = "APPLIED",
-                allowableValues = {"RH", "Fiz a RH - Aguardando Atualização", "Fiz a Hiring Manager - Aguardando Atualização", "Teste Técnico", "Fiz teste Técnico - aguardando atualização", "RH (Negociação)", "Rejeitado", "Tarde demais", "Ghosting"})
+        @Schema(description = "Legacy status display name, used only when stage is omitted. Null or TO_SEND_LATER means a draft", example = "RH",
+                allowableValues = {"RH", "Pending HR Response", "Pending Hiring Manager Response", "Technical Test", "Pending Technical Test Response", "Offer Negotiation", "Ghosting", "Rejected", "Approved", "TO_SEND_LATER"})
         String status,
 
         @Schema(description = "Whether a DM reminder to the recruiter is enabled", example = "true")
@@ -58,5 +61,24 @@ public record ApplicationRequest(
 
         @Schema(description = "Number of interviews held for this application", example = "2")
         @Min(0)
-        Integer interviewCount
-) {}
+        Integer interviewCount,
+
+        @Schema(description = "Funnel stage. Preferred over the legacy status; DRAFT means not sent yet", example = "APPLIED")
+        ApplicationStage stage,
+
+        @Schema(description = "Closing outcome; omit while the application is open", example = "REJECTED")
+        ApplicationOutcome outcome,
+
+        @Schema(description = "Who the next move waits on", example = "COMPANY")
+        WaitingOn waitingOn
+) {
+    /** Legacy shape without the stage fields: the status is interpreted through the legacy conversion. */
+    public ApplicationRequest(String vacancyName, String recruiterName, String organization, String vacancyLink,
+                              LocalDate applicationDate, Boolean rhAcceptedConnection, Boolean interviewScheduled,
+                              LocalDateTime nextStepDateTime, String status, Boolean recruiterDmReminderEnabled,
+                              String note, String platform, Integer interviewCount) {
+        this(vacancyName, recruiterName, organization, vacancyLink, applicationDate, rhAcceptedConnection,
+                interviewScheduled, nextStepDateTime, status, recruiterDmReminderEnabled, note, platform, interviewCount,
+                null, null, null);
+    }
+}

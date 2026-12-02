@@ -1,7 +1,9 @@
 package com.jobtracker.service;
 
 import com.jobtracker.dto.dashboard.DashboardSummaryResponse;
+import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.repository.ApplicationRepository;
+import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.util.SecurityUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +19,13 @@ public class DashboardService {
     private final ApplicationRepository applicationRepository;
     private final InterviewMetricsService interviewMetricsService;
     private final SecurityUtils securityUtils;
+    private final GhostingPolicy ghostingPolicy;
 
     public DashboardService(ApplicationRepository applicationRepository,
                             InterviewMetricsService interviewMetricsService,
-                            SecurityUtils securityUtils) {
+                            SecurityUtils securityUtils,
+                            GhostingPolicy ghostingPolicy) {
+        this.ghostingPolicy = ghostingPolicy;
         this.applicationRepository = applicationRepository;
         this.interviewMetricsService = interviewMetricsService;
         this.securityUtils = securityUtils;
@@ -35,16 +40,7 @@ public class DashboardService {
     public DashboardSummaryResponse getSummary(UUID userId) {
         long totalApplications = applicationRepository.countByUserIdAndArchivedFalse(userId);
 
-        // Include both legacy enum constant names (old records) and new English values (new records).
-        List<String> waitingStatuses = List.of(
-                "FIZ_A_RH_AGUARDANDO_ATUALIZACAO",
-                "FIZ_A_HIRING_MANAGER_AGUARDANDO_ATUALIZACAO",
-                "FIZ_TESTE_TECNICO_AGUARDANDO_ATUALIZACAO",
-                "Pending HR Response",
-                "Pending Hiring Manager Response",
-                "Pending Technical Test Response"
-        );
-        long waitingResponses = applicationRepository.countByUserIdAndStatusInAndArchivedFalse(userId, waitingStatuses);
+        long waitingResponses = applicationRepository.countWaitingOnCompany(userId);
 
         long interviewsScheduled = applicationRepository.countByUserIdAndInterviewScheduledTrueAndArchivedFalse(userId);
         long interviewCount = interviewMetricsService.getInterviewCount(userId);
@@ -53,14 +49,10 @@ public class DashboardService {
 
         long dmRemindersEnabled = applicationRepository.countPendingDmRemindersByUserId(userId);
 
-        long toSendLater = applicationRepository.countByUserIdAndStatusIsNullAndArchivedFalse(userId);
+        long toSendLater = applicationRepository.countByUserIdAndToSendLaterTrueAndArchivedFalse(userId);
 
-        // countByUserIdAndStatusInAndArchivedFalse handles both old and new value names.
-        long rejectedCount = applicationRepository.countByUserIdAndStatusInAndArchivedFalse(
-                userId, List.of("REJEITADO", "Rejected"));
-
-        long ghostingCount = applicationRepository.countByUserIdAndStatusInAndArchivedFalse(
-                userId, List.of("GHOSTING", "Ghosting"));
+        long rejectedCount = applicationRepository.countByUserIdAndOutcomeAndArchivedFalse(userId, ApplicationOutcome.REJECTED);
+        long ghostingCount = applicationRepository.countGhosting(userId, ghostingPolicy.cutoff());
 
         double averageDailyApplications = roundToTwoDecimals(
             applicationRepository.countByUserIdAndApplicationDateSince(userId, LocalDate.now().minusDays(29)) / 30.0

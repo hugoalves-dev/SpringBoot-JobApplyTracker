@@ -1,5 +1,8 @@
 package com.jobtracker.controller;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.service.status.StageCatalog;
+import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.dto.application.*;
 import com.jobtracker.service.ApplicationService;
 import com.jobtracker.service.LinkMetadataService;
@@ -119,6 +122,25 @@ public class ApplicationController {
     }
 
     @Operation(
+        summary = "Update application stage",
+        description = "Sets the funnel stage, the optional closing outcome and who the next move waits on. "
+                + "Changing the outcome never archives the application.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Stage updated",
+                content = @Content(schema = @Schema(implementation = ApplicationResponse.class))),
+            @ApiResponse(responseCode = "400", description = "Inconsistent stage/outcome or missing application date"),
+            @ApiResponse(responseCode = "404", description = "Application not found")
+        }
+    )
+    @PreAuthorize("hasRole('USER') or hasAuthority('SCOPE_write:applications')")
+    @PatchMapping("/{id}/stage")
+    public ResponseEntity<ApplicationResponse> updateStage(
+            @Parameter(description = "Application ID", required = true) @PathVariable UUID id,
+            @Valid @RequestBody UpdateStageRequest request) {
+        return ResponseEntity.ok(applicationService.updateStage(id, request));
+    }
+
+    @Operation(
         summary = "Update recruiter DM reminder",
         description = "Enables or disables the recruiter DM reminder for an application",
         responses = {
@@ -190,7 +212,7 @@ public class ApplicationController {
     @GetMapping
     public ResponseEntity<ApplicationPageResponse> getAll(
             @Parameter(description = "Global free-text search across all fields") @RequestParam(required = false) String search,
-            @Parameter(description = "Filter by status") @RequestParam(required = false) String status,
+            @Parameter(description = "Stage/outcome key or legacy status name") @RequestParam(required = false) String status,
             @Parameter(description = "Filter by vacancy name") @RequestParam(required = false) String vacancyName,
             @Parameter(description = "Filter by recruiter name") @RequestParam(required = false) String recruiterName,
             @Parameter(description = "Filter by organization") @RequestParam(required = false) String organization,
@@ -207,13 +229,17 @@ public class ApplicationController {
             @Parameter(description = "Minimum interview count (inclusive)") @RequestParam(required = false) Integer interviewCountMin,
             @Parameter(description = "Maximum interview count (inclusive)") @RequestParam(required = false) Integer interviewCountMax,
             @Parameter(description = "Filter by archived flag (defaults to false)") @RequestParam(required = false) Boolean archived,
+            @Parameter(description = "Filter by funnel stage") @RequestParam(required = false) ApplicationStage stage,
+            @Parameter(description = "Filter by closing outcome") @RequestParam(required = false) ApplicationOutcome outcome,
+            @Parameter(description = "Only applications currently counted as ghosting") @RequestParam(required = false) Boolean ghosting,
             @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(defaultValue = "10") int size,
             @Parameter(description = "Sort field") @RequestParam(required = false) String sort) {
         ApplicationFilter filter = new ApplicationFilter(search, status, vacancyName, recruiterName,
                 organization, note, platform, applicationDateFrom, applicationDateTo,
                 nextStepDateFrom, nextStepDateTo, interviewScheduled, recruiterDmReminderEnabled,
-                rhAcceptedConnection, toSendLater, interviewCountMin, interviewCountMax, archived);
+                rhAcceptedConnection, toSendLater, interviewCountMin, interviewCountMax, archived,
+                stage, outcome, ghosting);
         return ResponseEntity.ok(applicationService.getAll(filter, page, size, sort));
     }
 
@@ -239,6 +265,18 @@ public class ApplicationController {
     @GetMapping("/overdue")
     public ResponseEntity<List<ApplicationResponse>> getOverdue() {
         return ResponseEntity.ok(applicationService.getOverdue());
+    }
+
+    @Operation(
+        summary = "List stages, outcomes and waiting-on values",
+        description = "Stable keys of the funnel model with PT-BR labels and the entry criteria of each value",
+        responses = @ApiResponse(responseCode = "200", description = "Stage catalog",
+                content = @Content(schema = @Schema(implementation = StageCatalogResponse.class)))
+    )
+    @PreAuthorize("hasRole('USER') or hasAuthority('SCOPE_read:applications')")
+    @GetMapping("/stages")
+    public ResponseEntity<StageCatalogResponse> getStages() {
+        return ResponseEntity.ok(StageCatalog.catalog());
     }
 
     @Operation(

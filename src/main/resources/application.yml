@@ -115,6 +115,8 @@ cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:https://applywell.hugojava.dev}
 
 app:
+  applications:
+    ghosting-after-days: ${GHOSTING_AFTER_DAYS:30}
   logging:
     jobtracker-level: ${JOBTRACKER_LOG_LEVEL:DEBUG}
   assistant:

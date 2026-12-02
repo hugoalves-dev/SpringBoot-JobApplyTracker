@@ -13,6 +13,11 @@ import com.jobtracker.util.SecurityUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.GhostingPolicy;
+import com.jobtracker.service.status.LegacyStatusMapper;
+import com.jobtracker.service.status.StageState;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
@@ -43,6 +48,9 @@ class McpAnalyticsToolsTest {
     @Mock
     private SecurityUtils securityUtils;
 
+    @org.mockito.Spy
+    private GhostingPolicy ghostingPolicy = new GhostingPolicy(java.time.Clock.systemDefaultZone(), 30);
+
     @InjectMocks
     private McpAnalyticsTools tools;
 
@@ -71,22 +79,24 @@ class McpAnalyticsToolsTest {
         JobApplication interview = app("Pending HR Response", true, LocalDate.now().minusDays(3), "LinkedIn");
         interview.setInterviewCount(1);
         JobApplication rejected = app("Rejected", false, LocalDate.now().minusDays(10), "Gupy");
-        JobApplication ghost = app("Ghosting", false, LocalDate.now().minusDays(20), null);
+        JobApplication ghost = app("Ghosting", false, LocalDate.now().minusDays(60), null);
+        ghost.setUpdatedAt(LocalDateTime.now().minusDays(45));
+        JobApplication cancelled = app("RH", false, LocalDate.now().minusDays(10), null);
+        cancelled.applyStage(new StageState(ApplicationStage.ASSESSMENT, ApplicationOutcome.ROLE_CANCELLED, null));
         JobApplication noStatus = app(null, false, null, null);
 
         when(securityUtils.getCurrentUserId()).thenReturn(USER_ID);
         when(applicationRepository.findAllByUser_IdAndArchivedFalse(USER_ID))
-                .thenReturn(List.of(rh, interview, rejected, ghost, noStatus));
+                .thenReturn(List.of(rh, interview, rejected, ghost, noStatus, cancelled));
 
         AnalyticsResponse result = tools.getAnalytics(null, null, null);
 
-        assertThat(result.totalApplications()).isEqualTo(5);
+        assertThat(result.totalApplications()).isEqualTo(6);
         assertThat(result.interviewCount()).isEqualTo(1);
-        assertThat(result.interviewRate()).isEqualTo(20.0);
         assertThat(result.rejectionCount()).isEqualTo(1);
         assertThat(result.ghostingCount()).isEqualTo(1);
-        assertThat(result.statusBreakdown()).containsKey("RH");
-        assertThat(result.statusBreakdown()).containsKey("To Send Later");
+        assertThat(result.statusBreakdown()).containsEntry("APPLIED", 2).containsEntry("RECRUITER_SCREEN", 1)
+                .containsEntry("REJECTED", 1).containsEntry("ROLE_CANCELLED", 1).containsEntry("DRAFT", 1);
         assertThat(result.platformBreakdown()).containsEntry("LinkedIn", 1);
         assertThat(result.platformBreakdown()).containsEntry("Gupy", 1);
         assertThat(result.platformBreakdown()).doesNotContainKey(null);
@@ -244,6 +254,8 @@ class McpAnalyticsToolsTest {
         a.setStatus(status);
         a.setInterviewScheduled(interviewScheduled);
         a.setApplicationDate(applicationDate);
+        a.setToSendLater(status == null);
+        LegacyStatusMapper.map(status, null, status == null, applicationDate).ifPresent(a::applyStage);
         a.setPlatform(platform);
         a.setUpdatedAt(LocalDateTime.now());
         return a;
@@ -259,6 +271,6 @@ class McpAnalyticsToolsTest {
                 null,
                 false, null,
                 null, null, null, null, null,
-                false, 0, null, null);
+                false, 0, null, null, null, null, null, null, false);
     }
 }

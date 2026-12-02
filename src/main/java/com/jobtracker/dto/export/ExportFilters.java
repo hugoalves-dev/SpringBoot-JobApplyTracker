@@ -3,6 +3,8 @@ package com.jobtracker.dto.export;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -42,8 +44,22 @@ public record ExportFilters(
         Boolean interviewScheduled,
 
         @Schema(description = "Filter by to-send-later (draft) flag")
-        Boolean toSendLater
+        Boolean toSendLater,
+
+        @Schema(description = "Stages to include; empty means every stage")
+        List<ApplicationStage> stage,
+
+        @Schema(description = "Outcomes to include; empty means every outcome")
+        List<ApplicationOutcome> outcome
 ) {
+    /** Shape stored by export schedules created before the stage model. */
+    public ExportFilters(List<String> status, String search, String organization, String platform,
+                         LocalDate applicationDateFrom, LocalDate applicationDateTo, Boolean archived,
+                         Boolean interviewScheduled, Boolean toSendLater) {
+        this(status, search, organization, platform, applicationDateFrom, applicationDateTo, archived,
+                interviewScheduled, toSendLater, List.of(), List.of());
+    }
+
 
     public static ExportFilters empty() {
         return new ExportFilters(List.of(), null, null, null, null, null, null, null, null);

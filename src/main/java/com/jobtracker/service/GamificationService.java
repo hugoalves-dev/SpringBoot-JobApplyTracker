@@ -8,6 +8,8 @@ import com.jobtracker.dto.gamification.GamificationProfileResponse;
 import com.jobtracker.gamification.GamificationProgressCallback;
 import com.jobtracker.entity.Achievement;
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.entity.enums.ApplicationStage;
+import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.entity.User;
 import com.jobtracker.entity.UserAchievement;
 import com.jobtracker.entity.UserGamification;
@@ -44,26 +46,10 @@ public class GamificationService {
 
     /*
      * Backend funnel mapping:
-     * - INTERVIEW_PROGRESS starts once the application reaches a post-screening step
-     *   (RH done, hiring manager done, technical step, or negotiation) or when
-     *   interviewScheduled becomes true.
-     * - OFFER_WON maps to RH_NEGOCIACAO, which is the closest current backend status
-     *   to an offer/closing stage until dedicated OFFER/HIRED statuses exist.
+     * - INTERVIEW_PROGRESS starts once the application enters a progress stage
+     *   (recruiter screen or later) or when interviewScheduled becomes true.
+     * - OFFER_WON is entering the OFFER stage.
      */
-    // Includes both legacy enum constant names (stored in DB for old records) and new English values.
-    private static final Set<String> INTERVIEW_PROGRESS_STATUSES = Set.of(
-            "ENTREVISTA_MARCADA",
-            "FIZ_A_RH_AGUARDANDO_ATUALIZACAO",
-            "FIZ_A_HIRING_MANAGER_AGUARDANDO_ATUALIZACAO",
-            "TESTE_TECNICO",
-            "FIZ_TESTE_TECNICO_AGUARDANDO_ATUALIZACAO",
-            "RH_NEGOCIACAO",
-            "Pending HR Response",
-            "Pending Hiring Manager Response",
-            "Technical Test",
-            "Pending Technical Test Response",
-            "Offer Negotiation"
-    );
 
     private static final String EARLY_BIRD = "EARLY_BIRD";
     private static final String NETWORKING_PRO = "NETWORKING_PRO";
@@ -82,12 +68,15 @@ public class GamificationService {
     private final AchievementRepository achievementRepository;
     private final ApplicationRepository applicationRepository;
     private final SecurityUtils securityUtils;
+    private final GhostingPolicy ghostingPolicy;
 
     public GamificationService(UserGamificationRepository userGamificationRepository,
                                UserAchievementRepository userAchievementRepository,
                                AchievementRepository achievementRepository,
                                ApplicationRepository applicationRepository,
-                               SecurityUtils securityUtils) {
+                               SecurityUtils securityUtils,
+                               GhostingPolicy ghostingPolicy) {
+        this.ghostingPolicy = ghostingPolicy;
         this.userGamificationRepository = userGamificationRepository;
         this.userAchievementRepository = userAchievementRepository;
         this.achievementRepository = achievementRepository;
@@ -214,7 +203,7 @@ public class GamificationService {
 
     @Transactional
     public void onApplicationUpdated(JobApplication application,
-                                     String previousStatus,
+                                     ApplicationStage previousStage,
                                      boolean previousInterviewScheduled,
                                      String previousNote) {
         if (!StringUtils.hasText(previousNote) && hasNote(application)) {
@@ -223,20 +212,16 @@ public class GamificationService {
         if (!previousInterviewScheduled && application.isInterviewScheduled()) {
             awardInterviewProgress(application, LocalDateTime.now());
         }
-        if (statusEntered(previousStatus, application.getStatus(), INTERVIEW_PROGRESS_STATUSES)) {
-            awardInterviewProgress(application, LocalDateTime.now());
-        }
-        if (!java.util.Objects.equals(application.getStatus(), previousStatus) && qualifiesForOfferWon(application)) {
-            awardOfferWon(application, LocalDateTime.now());
-        }
+        onApplicationStageUpdated(application, previousStage);
     }
 
     @Transactional
-    public void onApplicationStatusUpdated(JobApplication application, String previousStatus) {
-        if (statusEntered(previousStatus, application.getStatus(), INTERVIEW_PROGRESS_STATUSES)) {
+    public void onApplicationStageUpdated(JobApplication application, ApplicationStage previousStage) {
+        ApplicationStage stage = application.getStage();
+        if (stage != null && stage.isProgress() && (previousStage == null || !previousStage.isProgress())) {
             awardInterviewProgress(application, LocalDateTime.now());
         }
-        if (!java.util.Objects.equals(application.getStatus(), previousStatus) && qualifiesForOfferWon(application)) {
+        if (stage != previousStage && qualifiesForOfferWon(application)) {
             awardOfferWon(application, LocalDateTime.now());
         }
     }
@@ -453,8 +438,7 @@ public class GamificationService {
     }
 
     private boolean hasGhostbusterSignal(List<JobApplication> applications) {
-        return applications.stream().anyMatch(application ->
-                "GHOSTING".equals(application.getStatus()) || "Ghosting".equals(application.getStatus()));
+        return applications.stream().anyMatch(ghostingPolicy::isGhosting);
     }
 
     private int calculateCurrentStreak(List<JobApplication> applications) {
@@ -511,19 +495,11 @@ public class GamificationService {
     }
 
     private boolean qualifiesForInterviewProgress(JobApplication application) {
-        String status = application.getStatus();
-        return application.isInterviewScheduled() || (status != null && INTERVIEW_PROGRESS_STATUSES.contains(status));
+        return application.isInterviewScheduled() || (application.getStage() != null && application.getStage().isProgress());
     }
 
     private boolean qualifiesForOfferWon(JobApplication application) {
-        String s = application.getStatus();
-        return "RH_NEGOCIACAO".equals(s) || "Offer Negotiation".equals(s);
-    }
-
-    private boolean statusEntered(String previousStatus, String currentStatus, Set<String> qualifyingStatuses) {
-        return currentStatus != null
-                && qualifyingStatuses.contains(currentStatus)
-                && !currentStatus.equals(previousStatus);
+        return application.getStage() == ApplicationStage.OFFER;
     }
 
     private void updateLastActivity(UserGamification state, LocalDateTime occurredAt) {

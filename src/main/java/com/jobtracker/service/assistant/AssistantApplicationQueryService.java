@@ -3,6 +3,7 @@ package com.jobtracker.service.assistant;
 import com.jobtracker.config.AssistantProperties;
 import com.jobtracker.dto.assistant.AssistantApplicationView;
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.service.status.ApplicationPhase;
 import com.jobtracker.exception.ResourceNotFoundException;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.assistant.AssistantApplicationQueryRepository;
@@ -156,7 +157,7 @@ public class AssistantApplicationQueryService {
         JobApplication a = applications.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found"));
         return new AssistantApplicationView(a.getId(), a.getVacancyName(), a.getOrganization(),
-                a.getRecruiterName(), a.getStatus(), a.getApplicationDate(), a.getPlatform(),
+                a.getRecruiterName(), ApplicationPhase.label(a), a.getApplicationDate(), a.getPlatform(),
                 a.getInterviewCount(), a.getNextStepDateTime(), excerpt(a.getNote()),
                 a.isArchived(), null);
     }

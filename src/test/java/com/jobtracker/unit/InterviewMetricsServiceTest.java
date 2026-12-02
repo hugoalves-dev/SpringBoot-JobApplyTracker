@@ -1,6 +1,9 @@
 package com.jobtracker.unit;
 
+import com.jobtracker.entity.InterviewEvent;
 import com.jobtracker.entity.JobApplication;
+import com.jobtracker.entity.enums.ApplicationStage;
+import org.mockito.ArgumentCaptor;
 import com.jobtracker.entity.User;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.InterviewEventRepository;
@@ -44,56 +47,34 @@ class InterviewMetricsServiceTest {
     }
 
     @Test
-    void isInterviewStatus_shouldDetectNewEnglishValues() {
-        assertThat(service.isInterviewStatus("Pending HR Response")).isTrue();
-        assertThat(service.isInterviewStatus("Pending Hiring Manager Response")).isTrue();
-        assertThat(service.isInterviewStatus("Technical Test")).isTrue();
-        assertThat(service.isInterviewStatus("Pending Technical Test Response")).isTrue();
-        assertThat(service.isInterviewStatus("Offer Negotiation")).isTrue();
-        assertThat(service.isInterviewStatus("RH")).isFalse();
-        assertThat(service.isInterviewStatus("Rejected")).isFalse();
-        assertThat(service.isInterviewStatus("Unknown")).isFalse();
-    }
-
-    @Test
-    void isInterviewStatus_shouldDetectLegacyConstantNames() {
-        assertThat(service.isInterviewStatus("ENTREVISTA_MARCADA")).isTrue();
-        assertThat(service.isInterviewStatus("FIZ_A_RH_AGUARDANDO_ATUALIZACAO")).isTrue();
-        assertThat(service.isInterviewStatus("TESTE_TECNICO")).isTrue();
-    }
-
-    @Test
-    void wasInterviewTriggered_shouldOnlyDetectEntryIntoInterviewStatus() {
-        assertThat(service.wasInterviewTriggered("RH", "Technical Test")).isTrue();
-        assertThat(service.wasInterviewTriggered("Technical Test", "Technical Test")).isFalse();
-        assertThat(service.wasInterviewTriggered("Technical Test", "Offer Negotiation")).isFalse();
-        assertThat(service.wasInterviewTriggered("Technical Test", "Rejected")).isFalse();
-        assertThat(service.wasInterviewTriggered("Rejected", "Offer Negotiation")).isTrue();
-    }
-
-    @Test
-    void recordStatusTransition_shouldPreserveConfirmedCountAndLogStatusHistory() {
+    void enteringAProgressStageRecordsOneEventWithTheStageNames() {
         application.setInterviewCount(2);
-        service.recordStatusTransition(application, "RH", "Technical Test");
+        service.recordStageTransition(application, ApplicationStage.APPLIED, ApplicationStage.RECRUITER_SCREEN);
 
+        ArgumentCaptor<InterviewEvent> event = ArgumentCaptor.forClass(InterviewEvent.class);
+        verify(eventRepository).save(event.capture());
+        assertThat(event.getValue().getOldStatus()).isEqualTo("APPLIED");
+        assertThat(event.getValue().getNewStatus()).isEqualTo("RECRUITER_SCREEN");
         assertThat(application.getInterviewCount()).isEqualTo(2);
+    }
+
+    @Test
+    void creatingDirectlyInAProgressStageRecordsAnEvent() {
+        service.recordStageTransition(application, null, ApplicationStage.ASSESSMENT);
         verify(eventRepository).save(any());
     }
 
     @Test
-    void recordStatusTransition_shouldNotIncrementWhenStayingWithinInterviewStatuses() {
-        service.recordStatusTransition(application, "Technical Test", "Offer Negotiation");
-
-        assertThat(application.getInterviewCount()).isEqualTo(0);
+    void movingBetweenProgressStagesRecordsNothing() {
+        service.recordStageTransition(application, ApplicationStage.ASSESSMENT, ApplicationStage.INTERVIEW);
         verify(eventRepository, never()).save(any());
     }
 
     @Test
-    void recordStatusTransition_shouldNotIncrementForNonInterviewTransitions() {
-        service.recordStatusTransition(application, "Technical Test", "Technical Test");
-        service.recordStatusTransition(application, "RH", "Rejected");
-
-        assertThat(application.getInterviewCount()).isEqualTo(0);
+    void nonProgressTransitionsRecordNothing() {
+        service.recordStageTransition(application, ApplicationStage.DRAFT, ApplicationStage.APPLIED);
+        service.recordStageTransition(application, ApplicationStage.APPLIED, ApplicationStage.APPLIED);
+        service.recordStageTransition(application, ApplicationStage.APPLIED, null);
         verify(eventRepository, never()).save(any());
     }
 }

@@ -59,7 +59,7 @@ public class McpPromptsConfig {
                 required stack, seniority, vacancy language, recruiter name/email if present.
 
                 STEP 2 - Check for confirmed and possible duplicates (mandatory, do not skip)
-                Call List-Statuses to obtain valid status values.
+                Call List-Statuses to obtain the valid stage and outcome keys.
                 You MUST search before creating. Extract and use every available identifier: vacancy URL, vacancy title,
                 organization, and recruiter.
                 Search active applications separately using available title, organization, and recruiter terms. Then
@@ -153,8 +153,8 @@ public class McpPromptsConfig {
 
                 Read %s for field defaults before calling Create-Application. Ask me for any missing
                 required fields (rhAcceptedConnection, interviewScheduled, recruiterDmReminderEnabled),
-                then call Create-Application with the complete data. Use status "RH" for a standard
-                LinkedIn/HR cold outreach.
+                then call Create-Application with the complete data. Use stage "APPLIED" once the application
+                was sent; use "DRAFT" only if it is still a draft.
                 """.formatted(
                 valueOrDefault(vacancyName),
                 valueOrDefault(recruiterName),
@@ -274,8 +274,8 @@ public class McpPromptsConfig {
 
                 **Empresas sem resposta**
                 From the organization breakdown, list companies with more than 1 application where
-                hasInterview is false and the latest status suggests an early stage (e.g., RH or
-                Aguardando Atualização). These warrant follow-up or deprioritization.
+                hasInterview is false and the latest stage is still APPLIED or RECRUITER_SCREEN,
+                or the application is counted as ghosting. These warrant follow-up or deprioritization.
 
                 **Plataformas com melhor/pior conversão**
                 Only if platformBreakdown contains data: identify which platforms appear most frequently

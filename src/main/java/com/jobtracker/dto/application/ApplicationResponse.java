@@ -31,9 +31,9 @@ public record ApplicationResponse(
         @Schema(description = "Next step date/time", example = "2024-06-10T14:00:00")
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime nextStepDateTime,
-        @Schema(description = "Application status", example = "APPLIED")
+        @Schema(description = "Legacy application status display name", example = "RH")
         String status,
-        @Schema(description = "Previous application status before Rejeitado or Ghosting", example = "Teste Técnico")
+        @Schema(description = "Previous application status before Rejected or Ghosting", example = "Technical Test")
         String previousStatus,
         @Schema(description = "Whether a recruiter DM reminder is enabled", example = "true")
         boolean recruiterDmReminderEnabled,
@@ -69,5 +69,19 @@ public record ApplicationResponse(
         LocalDateTime createdAt,
         @Schema(description = "Last update timestamp", example = "2024-06-05T12:30:00")
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        @Schema(description = "Funnel stage derived from the legacy status; null while the mapping needs review",
+                example = "ASSESSMENT",
+                allowableValues = {"DRAFT", "APPLIED", "RECRUITER_SCREEN", "HIRING_MANAGER", "ASSESSMENT", "INTERVIEW", "OFFER"})
+        String stage,
+        @Schema(description = "Closing outcome, independent of stage and archival", example = "REJECTED",
+                allowableValues = {"HIRED", "REJECTED", "ROLE_CANCELLED", "WITHDREW"})
+        String outcome,
+        @Schema(description = "Who the next move is waiting on", example = "COMPANY", allowableValues = {"COMPANY", "CANDIDATE"})
+        String waitingOn,
+        @Schema(description = "Original legacy status, present only while the record has not been converted to a stage",
+                example = "Approved")
+        String legacyStatus,
+        @Schema(description = "Calculated: open, active, waiting on the company and not updated for 30 days", example = "false")
+        boolean ghosting
 ) {}

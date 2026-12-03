@@ -123,6 +123,18 @@ class LegacyStatusMapperTest {
     }
 
     @Test
+    void ghostingOverAClosingStatusWithoutDateStillAppliesTheClosingRule() {
+        // Production rows: drafts the old nightly job moved to Rejected/Tarde demais and then to Ghosting.
+        assertState(LegacyStatusMapper.map("Ghosting", "TARDE_DEMAIS", false, null), DRAFT, WITHDREW, null);
+        assertState(LegacyStatusMapper.map("Ghosting", "Rejected", false, null), DRAFT, null, null);
+    }
+
+    @Test
+    void ghostingOverGhostingWithoutDateIsNotConverted() {
+        assertThat(LegacyStatusMapper.map("Ghosting", "GHOSTING", false, null)).isEmpty();
+    }
+
+    @Test
     void ghostingWithoutDateIsNotConverted() {
         assertThat(LegacyStatusMapper.map("Ghosting", null, false, null)).isEmpty();
     }

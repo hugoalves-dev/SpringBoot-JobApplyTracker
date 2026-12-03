@@ -87,14 +87,15 @@ public final class LegacyStatusMapper {
     }
 
     private static Optional<StageState> ghosting(String previous, LocalDate applicationDate) {
-        if (applicationDate == null) {
-            return Optional.empty();
-        }
+        // A closing status under Ghosting decides the conversion on its own, with or without a date.
         if (previous != null && REJECTED.contains(previous)) {
             return rejected(null, applicationDate);
         }
         if (previous != null && (HIRED.contains(previous) || WITHDRAWN.contains(previous))) {
             return closingOrOpen(previous, applicationDate);
+        }
+        if (applicationDate == null) {
+            return Optional.empty();
         }
         ApplicationStage last = previous == null ? null : openStage(previous, applicationDate);
         return Optional.of(new StageState(last != null ? last : ApplicationStage.APPLIED, null, WaitingOn.COMPANY));

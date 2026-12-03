@@ -1,6 +1,8 @@
 package com.jobtracker.integration;
 
+import com.jobtracker.entity.JobApplication;
 import com.jobtracker.entity.User;
+import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,8 +28,9 @@ class ExpiredDraftDateRepairIT extends AbstractIntegrationTest {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private UserRepository userRepository;
+    @Autowired private ApplicationRepository applicationRepository;
 
-    private UUID userId;
+    private User user;
 
     @BeforeEach
     void setUp() {
@@ -37,7 +40,7 @@ class ExpiredDraftDateRepairIT extends AbstractIntegrationTest {
         user.setName("Repair");
         user.setEmail("repair-" + UUID.randomUUID() + "@example.com");
         user.setPasswordHash("x");
-        userId = userRepository.save(user).getId();
+        this.user = userRepository.save(user);
     }
 
     @Test
@@ -98,14 +101,17 @@ class ExpiredDraftDateRepairIT extends AbstractIntegrationTest {
     }
 
     private UUID insert(String status, String previous, String stage, LocalDate date, String legacy) {
-        UUID id = UUID.randomUUID();
+        JobApplication app = new JobApplication();
+        app.setUser(user);
+        app.setVacancyName("Engineer");
+        app.setOrganization("Acme");
+        UUID id = applicationRepository.saveAndFlush(app).getId();
         jdbc.update("""
-                INSERT INTO job_applications (id, user_id, vacancy_name, organization, status, previous_status, stage,
-                    legacy_status, application_date, to_send_later, archived, rh_accepted_connection,
-                    interview_scheduled, recruiter_dm_reminder_enabled, interview_count, created_at, updated_at)
-                VALUES (?, ?, 'Engineer', 'Acme', ?, ?, ?, ?, ?, ?, false, false, false, false, 0, ?, ?)""",
-                id, userId, status, previous, stage, legacy, date == null ? null : Date.valueOf(date),
-                "DRAFT".equals(stage), Timestamp.valueOf(CREATED), Timestamp.valueOf(UPDATED));
+                UPDATE job_applications SET status = ?, previous_status = ?, stage = ?, outcome = NULL, waiting_on = NULL,
+                    legacy_status = ?, application_date = ?, to_send_later = ?, created_at = ?, updated_at = ?
+                WHERE id = ?""",
+                status, previous, stage, legacy, date == null ? null : Date.valueOf(date),
+                "DRAFT".equals(stage), Timestamp.valueOf(CREATED), Timestamp.valueOf(UPDATED), id);
         return id;
     }
 

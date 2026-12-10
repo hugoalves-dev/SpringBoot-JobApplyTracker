@@ -9,6 +9,7 @@ import com.jobtracker.mapper.ApplicationMapper;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.ApplicationSpecifications;
 import com.jobtracker.repository.ApplicationStatusRepository;
+import com.jobtracker.entity.enums.ApplicationOutcome;
 import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.service.status.StageInput;
@@ -39,9 +40,12 @@ public class ApplicationService {
 
 
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
-            "createdAt", "updatedAt", "applicationDate", "status",
+            "createdAt", "updatedAt", "applicationDate", "stage", "status",
             "vacancyName", "recruiterName", "nextStepDateTime"
     );
+
+    /** The legacy status column is frozen, so sorting by it sorts by stage; the deployed frontend still sends it. */
+    private static final Set<String> STAGE_SORT_FIELDS = Set.of("stage", "status");
 
     private final ApplicationRepository applicationRepository;
     private final ApplicationStatusRepository applicationStatusRepository;
@@ -222,10 +226,15 @@ public class ApplicationService {
     public ApplicationPageResponse getAll(ApplicationFilter filter, int page, int size, String sort) {
         UUID userId = securityUtils.getCurrentUserId();
 
-        Sort sortObj = buildSort(sort);
-        Pageable pageable = PageRequest.of(page, size, sortObj);
-
         Specification<JobApplication> spec = ApplicationSpecifications.forFilter(userId, filter, ghostingPolicy.cutoff());
+        Pageable pageable;
+        String sortField = sortField(sort);
+        if (STAGE_SORT_FIELDS.contains(sortField)) {
+            spec = ApplicationSpecifications.orderedByStage(spec, sortDirection(sort) == Sort.Direction.ASC);
+            pageable = PageRequest.of(page, size);
+        } else {
+            pageable = PageRequest.of(page, size, buildSort(sort));
+        }
 
         Page<JobApplication> resultPage = applicationRepository.findAll(spec, pageable);
 
@@ -323,7 +332,11 @@ public class ApplicationService {
             app.setInterviewCount(request.getInterviewCount());
         }
         if (request.hasContentChange()) {
-            applyStage(app, patchStageInput(request, app), patchApplicationDate(request, app));
+            StageInput input = patchStageInput(request, app);
+            rejectDraftWithKeptOutcome(request, app);
+            LocalDate applicationDate = patchApplicationDate(request, app);
+            applyStage(app, input, applicationDate);
+            rejectDroppedApplicationDate(request, app);
         }
         if (request.hasArchived()) {
             applyArchivedChange(app, request.getArchived());
@@ -338,6 +351,24 @@ public class ApplicationService {
                     request.hasWaitingOn() ? request.getWaitingOn() : app.getWaitingOn());
         }
         return request.hasStatus() ? StageInput.legacy(request.getStatus()) : StageInput.none();
+    }
+
+    /** Moving a closed record back to DRAFT would silently keep its outcome; make the client say so. */
+    private static void rejectDraftWithKeptOutcome(ApplicationPatchRequest request, JobApplication app) {
+        if (request.hasStage() && request.getStage() == ApplicationStage.DRAFT && !request.hasOutcome()
+                && app.getOutcome() != null && app.getOutcome() != ApplicationOutcome.WITHDREW) {
+            throw new BadRequestException("This application is closed as " + app.getOutcome()
+                    + "; to move it back to DRAFT send \"outcome\": null with the stage (a draft can only keep WITHDREW)");
+        }
+    }
+
+    /** A draft has no application date, so a date sent to a record that stays a draft would be dropped. */
+    private static void rejectDroppedApplicationDate(ApplicationPatchRequest request, JobApplication app) {
+        if (request.hasApplicationDate() && request.getApplicationDate() != null
+                && app.getStage() == ApplicationStage.DRAFT) {
+            throw new BadRequestException("A DRAFT has no applicationDate; send a stage other than DRAFT "
+                    + "(e.g. \"stage\": \"APPLIED\") together with applicationDate to mark it as sent");
+        }
     }
 
     private static LocalDate patchApplicationDate(ApplicationPatchRequest request, JobApplication app) {
@@ -382,18 +413,24 @@ public class ApplicationService {
 
 
     private Sort buildSort(String sort) {
+        return Sort.by(sortDirection(sort), sortField(sort));
+    }
+
+    private static String sortField(String sort) {
         if (sort == null || sort.isBlank()) {
-            return Sort.by(Sort.Direction.DESC, "createdAt");
+            return "createdAt";
         }
-        String[] parts = sort.split(",");
-        String field = parts[0].trim();
+        String field = sort.split(",")[0].trim();
         if (!ALLOWED_SORT_FIELDS.contains(field)) {
             throw new BadRequestException("Invalid sort field: " + field +
                     ". Allowed fields: " + ALLOWED_SORT_FIELDS);
         }
-        Sort.Direction direction = parts.length > 1 && parts[1].trim().equalsIgnoreCase("asc")
-                ? Sort.Direction.ASC : Sort.Direction.DESC;
-        return Sort.by(direction, field);
+        return field;
+    }
+
+    private static Sort.Direction sortDirection(String sort) {
+        String[] parts = sort == null ? new String[0] : sort.split(",");
+        return parts.length > 1 && parts[1].trim().equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC;
     }
 
     private String normalizeOptionalText(String value) {

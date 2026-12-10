@@ -2,6 +2,7 @@ package com.jobtracker.service;
 
 import com.jobtracker.dto.dashboard.DashboardSummaryResponse;
 import com.jobtracker.entity.enums.ApplicationOutcome;
+import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.service.status.GhostingPolicy;
 import com.jobtracker.util.SecurityUtils;
@@ -49,7 +50,7 @@ public class DashboardService {
 
         long dmRemindersEnabled = applicationRepository.countPendingDmRemindersByUserId(userId);
 
-        long toSendLater = applicationRepository.countByUserIdAndToSendLaterTrueAndArchivedFalse(userId);
+        long toSendLater = applicationRepository.countByUserIdAndStageAndArchivedFalse(userId, ApplicationStage.DRAFT);
 
         long rejectedCount = applicationRepository.countByUserIdAndOutcomeAndArchivedFalse(userId, ApplicationOutcome.REJECTED);
         long ghostingCount = applicationRepository.countGhosting(userId, ghostingPolicy.cutoff());

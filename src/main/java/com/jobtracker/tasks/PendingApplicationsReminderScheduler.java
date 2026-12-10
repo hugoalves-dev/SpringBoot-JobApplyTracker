@@ -1,5 +1,6 @@
 package com.jobtracker.tasks;
 
+import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.entity.User;
 import com.jobtracker.repository.ApplicationRepository;
 import com.jobtracker.repository.UserRepository;
@@ -30,7 +31,7 @@ public class PendingApplicationsReminderScheduler {
         LocalTime currentMinute = LocalTime.now().withSecond(0).withNano(0);
         List<User> usersToRemind = userRepository.findByReminderTime(currentMinute);
         for (User user : usersToRemind) {
-            long pendingCount = applicationRepository.countByUserIdAndToSendLaterTrueAndArchivedFalse(user.getId());
+            long pendingCount = applicationRepository.countByUserIdAndStageAndArchivedFalse(user.getId(), ApplicationStage.DRAFT);
             if (pendingCount > 0) {
                 emailService.sendPendingApplicationsReminderEmail(user, pendingCount);
             }

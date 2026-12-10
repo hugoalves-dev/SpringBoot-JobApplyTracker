@@ -8,6 +8,7 @@ import com.jobtracker.entity.enums.WaitingOn;
 import com.jobtracker.service.status.StatusFilterTranslator;
 import java.time.LocalDateTime;
 import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
@@ -130,6 +131,9 @@ public final class ApplicationSpecifications {
             if (safeFilters.outcome() != null && !safeFilters.outcome().isEmpty()) {
                 predicates.add(root.get("outcome").in(safeFilters.outcome()));
             }
+            if (Boolean.TRUE.equals(safeFilters.ghosting())) {
+                predicates.add(ghosting(cb, root, ghostingCutoff));
+            }
 
             addLike(predicates, cb, root, "organization", safeFilters.organization());
             addLike(predicates, cb, root, "platform", safeFilters.platform());
@@ -152,11 +156,27 @@ public final class ApplicationSpecifications {
                                              LocalDateTime ghostingCutoff) {
         StatusFilterTranslator.Target target = StatusFilterTranslator.translate(status);
         return switch (target.kind()) {
-            case DRAFT -> cb.isTrue(root.get("toSendLater"));
+            case DRAFT -> cb.equal(root.get("stage"), ApplicationStage.DRAFT);
             case GHOSTING -> ghosting(cb, root, ghostingCutoff);
             case STAGE -> cb.and(cb.equal(root.get("stage"), target.stage()), cb.isNull(root.get("outcome")));
             case OUTCOME -> cb.equal(root.get("outcome"), target.outcome());
             case LEGACY -> cb.and(cb.isNull(root.get("stage")), cb.equal(root.get("legacyStatus"), target.legacy()));
+        };
+    }
+
+    /**
+     * Orders by funnel position (DRAFT first) instead of the enum name; unconverted records come last. Ties fall back
+     * to newest first so paging stays stable. The pageable must be unsorted, or its sort replaces this one.
+     */
+    public static Specification<JobApplication> orderedByStage(Specification<JobApplication> spec, boolean ascending) {
+        return (root, query, cb) -> {
+            CriteriaBuilder.SimpleCase<ApplicationStage, Integer> position = cb.selectCase(root.get("stage"));
+            for (ApplicationStage stage : ApplicationStage.values()) {
+                position.when(stage, stage.ordinal());
+            }
+            Expression<Integer> rank = position.otherwise(ApplicationStage.values().length);
+            query.orderBy(ascending ? cb.asc(rank) : cb.desc(rank), cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
+            return spec.toPredicate(root, query, cb);
         };
     }
 

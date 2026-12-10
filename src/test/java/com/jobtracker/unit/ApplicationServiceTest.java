@@ -492,6 +492,157 @@ class ApplicationServiceTest {
                 .hasMessageContaining("stage");
     }
 
+    @Test
+    void patch_reminderOnly_onUnconvertedRecord_succeeds() {
+        makeUnconverted("garbage");
+        stubPatchLookup();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setRecruiterDmReminderEnabled(true);
+
+        applicationService.patch(APP_UUID, request);
+
+        assertThat(app.isRecruiterDmReminderEnabled()).isTrue();
+        assertThat(app.getStage()).isNull();
+        assertThat(app.getLegacyStatus()).isEqualTo("garbage");
+    }
+
+    @Test
+    void patch_legacyRejected_onDraftWithoutDate_isRejected() {
+        app.applyStage(new StageState(ApplicationStage.DRAFT, null, null));
+        app.setStatus(null);
+        stubLookupOnly();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setStatus("Rejected");
+
+        assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("cannot be rejected");
+        verify(applicationRepository, never()).save(any());
+    }
+
+    @Test
+    void updateStatus_legacyRejected_onDraftWithoutDate_isRejected() {
+        app.applyStage(new StageState(ApplicationStage.DRAFT, null, null));
+        app.setStatus(null);
+        stubLookupOnly();
+
+        assertThatThrownBy(() -> applicationService.updateStatus(APP_UUID, new UpdateStatusRequest("Rejected")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("cannot be rejected");
+    }
+
+    @Test
+    void patch_noteOnly_onConvertedRecordWithoutDate_explainsWhy() {
+        app.applyStage(new StageState(ApplicationStage.OFFER, ApplicationOutcome.HIRED, null));
+        app.setApplicationDate(null);
+        stubLookupOnly();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setNote("new note");
+
+        assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("at stage OFFER but has no applicationDate stored");
+    }
+
+    @Test
+    void patch_toDraft_onClosedRecord_asksForOutcomeNull() {
+        app.applyStage(new StageState(ApplicationStage.ASSESSMENT, ApplicationOutcome.REJECTED, null));
+        stubLookupOnly();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setStage(ApplicationStage.DRAFT);
+
+        assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("closed as REJECTED")
+                .hasMessageContaining("\"outcome\": null");
+    }
+
+    @Test
+    void patch_toDraftWithOutcomeNull_onClosedRecord_reopensAsDraft() {
+        app.applyStage(new StageState(ApplicationStage.ASSESSMENT, ApplicationOutcome.REJECTED, null));
+        stubPatchLookup();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setStage(ApplicationStage.DRAFT);
+        request.setOutcome(null);
+
+        applicationService.patch(APP_UUID, request);
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.DRAFT);
+        assertThat(app.getOutcome()).isNull();
+        assertThat(app.getApplicationDate()).isNull();
+    }
+
+    @Test
+    void patch_applicationDateOnly_onDraft_isRejected() {
+        app.applyStage(new StageState(ApplicationStage.DRAFT, null, null));
+        stubLookupOnly();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setApplicationDate(LocalDate.now());
+
+        assertThatThrownBy(() -> applicationService.patch(APP_UUID, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("A DRAFT has no applicationDate");
+        verify(applicationRepository, never()).save(any());
+    }
+
+    @Test
+    void patch_applicationDateWithStage_onDraft_marksItAsSent() {
+        app.applyStage(new StageState(ApplicationStage.DRAFT, null, null));
+        stubPatchLookup();
+        ApplicationPatchRequest request = new ApplicationPatchRequest();
+        request.setStage(ApplicationStage.APPLIED);
+        request.setApplicationDate(LocalDate.now());
+
+        applicationService.patch(APP_UUID, request);
+
+        assertThat(app.getStage()).isEqualTo(ApplicationStage.APPLIED);
+        assertThat(app.getApplicationDate()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void delete_unconvertedRecord_succeeds() {
+        makeUnconverted("garbage");
+        stubLookupOnly();
+
+        applicationService.delete(APP_UUID);
+
+        verify(applicationRepository).delete(app);
+    }
+
+    @Test
+    void archiveAndRestore_unconvertedRecord_keepItUnconverted() {
+        makeUnconverted("garbage");
+        stubPatchLookup();
+
+        applicationService.archive(APP_UUID);
+        assertThat(app.isArchived()).isTrue();
+        applicationService.restore(APP_UUID);
+
+        assertThat(app.isArchived()).isFalse();
+        assertThat(app.getStage()).isNull();
+        assertThat(app.getLegacyStatus()).isEqualTo("garbage");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void getAll_sortByStageOrLegacyStatus_ordersInTheSpecificationNotThePageable() {
+        when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
+        when(applicationRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.<JobApplication>of()));
+
+        applicationService.getAll(filterArchived(false), 0, 10, "stage,asc");
+        applicationService.getAll(filterArchived(false), 0, 10, "status,desc");
+
+        var pageable = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(applicationRepository, org.mockito.Mockito.times(2)).findAll(any(Specification.class), pageable.capture());
+        assertThat(pageable.getAllValues()).allSatisfy(p -> assertThat(p.getSort().isUnsorted()).isTrue());
+    }
+
+    private void stubLookupOnly() {
+        when(securityUtils.getCurrentUserId()).thenReturn(USER_UUID);
+        when(applicationRepository.findByIdAndUserId(APP_UUID, USER_UUID)).thenReturn(Optional.of(app));
+    }
+
     private void makeUnconverted(String legacy) {
         app.setStatus(legacy);
         app.setLegacyStatus(legacy);
@@ -801,7 +952,7 @@ class ApplicationServiceTest {
 
     private ApplicationResponse buildApplicationResponse(UUID id) {
         return new ApplicationResponse(id, "Software Engineer", "Recruiter", "HR",
-                "https://example.com/job", LocalDate.now(), false, false, null, "RH", null,
+                "https://example.com/job", LocalDate.now(), false, false, null, "RH",
                 false, LocalDateTime.now(), "Follow up this week", null, false, null, null, null, null, null, null,
                 false, 0, LocalDateTime.now(), LocalDateTime.now(), null, null, null, null, false);
     }

@@ -33,8 +33,6 @@ public record ApplicationResponse(
         LocalDateTime nextStepDateTime,
         @Schema(description = "Legacy application status display name", example = "RH")
         String status,
-        @Schema(description = "Previous application status before Rejected or Ghosting", example = "Technical Test")
-        String previousStatus,
         @Schema(description = "Whether a recruiter DM reminder is enabled", example = "true")
         boolean recruiterDmReminderEnabled,
         @Schema(description = "Timestamp when DM was sent to the recruiter", example = "2024-06-05T14:30:00")

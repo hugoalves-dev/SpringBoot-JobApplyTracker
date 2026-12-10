@@ -50,16 +50,18 @@ public record ExportFilters(
         List<ApplicationStage> stage,
 
         @Schema(description = "Outcomes to include; empty means every outcome")
-        List<ApplicationOutcome> outcome
+        List<ApplicationOutcome> outcome,
+
+        @Schema(description = "true = only applications that are ghosting when the export runs; null or false = no filter")
+        Boolean ghosting
 ) {
     /** Shape stored by export schedules created before the stage model. */
     public ExportFilters(List<String> status, String search, String organization, String platform,
                          LocalDate applicationDateFrom, LocalDate applicationDateTo, Boolean archived,
                          Boolean interviewScheduled, Boolean toSendLater) {
         this(status, search, organization, platform, applicationDateFrom, applicationDateTo, archived,
-                interviewScheduled, toSendLater, List.of(), List.of());
+                interviewScheduled, toSendLater, List.of(), List.of(), null);
     }
-
 
     public static ExportFilters empty() {
         return new ExportFilters(List.of(), null, null, null, null, null, null, null, null);

@@ -267,9 +267,12 @@ public class ApplicationPatchRequest {
 
     public boolean hasWaitingOn() { return providedFields.contains("waitingOn"); }
 
-    /** Anything besides the archive flag is a content edit, which needs a resolvable stage. */
+    /** Fields that are not "edit and save" (design §6), so an unconverted record accepts them without a stage. */
+    private static final Set<String> NON_CONTENT_FIELDS = Set.of("archived", "recruiterDmReminderEnabled");
+
+    /** Anything besides the archive flag and the DM reminder toggle is a content edit, which needs a resolvable stage. */
     public boolean hasContentChange() {
-        return providedFields.stream().anyMatch(field -> !field.equals("archived"));
+        return providedFields.stream().anyMatch(field -> !NON_CONTENT_FIELDS.contains(field));
     }
 
     public boolean hasRecruiterDmReminderEnabled() { return providedFields.contains("recruiterDmReminderEnabled"); }

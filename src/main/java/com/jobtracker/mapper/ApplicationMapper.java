@@ -26,7 +26,6 @@ public class ApplicationMapper {
             app.isInterviewScheduled(),
             app.getNextStepDateTime(),
             app.getStatus(),
-            app.getPreviousStatus(),
             app.isRecruiterDmReminderEnabled(),
             app.getRecruiterDmSentAt(),
             app.getNote(),

@@ -266,7 +266,7 @@ class McpAnalyticsToolsTest {
                 id, null, null, null, null,
                 null,
                 false, false,
-                null, null, null,
+                null, null,
                 false, null, null,
                 null,
                 false, null,

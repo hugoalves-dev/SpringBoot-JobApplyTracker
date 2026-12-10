@@ -7,7 +7,10 @@ import com.jobtracker.entity.enums.ApplicationStage;
 import com.jobtracker.entity.enums.WaitingOn;
 import com.jobtracker.service.status.StageState;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.jobtracker.dto.application.ApplicationFilter;
+import com.jobtracker.dto.export.ExportFilters;
 import com.jobtracker.repository.ApplicationRepository;
+import com.jobtracker.repository.ApplicationSpecifications;
 import com.jobtracker.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -137,9 +141,14 @@ class ApplicationRepositoryIT extends AbstractIntegrationTest {
         jdbcTemplate.update("UPDATE job_applications SET updated_at = ? WHERE id IN (?, ?)",
                 LocalDateTime.now().minusDays(45), stale.getId(), legacy.getId());
 
+        JobApplication inconsistentDraft = buildApp("Unconverted draft flag with date", user);
+        inconsistentDraft.setToSendLater(true);
+        inconsistentDraft.setLegacyStatus("garbage");
+        applicationRepository.saveAndFlush(inconsistentDraft);
+
         UUID userId = user.getId();
-        assertThat(applicationRepository.countByUserIdAndArchivedFalse(userId)).isEqualTo(7);
-        assertThat(applicationRepository.countByUserIdAndToSendLaterTrueAndArchivedFalse(userId)).isEqualTo(1);
+        assertThat(applicationRepository.countByUserIdAndArchivedFalse(userId)).isEqualTo(8);
+        assertThat(applicationRepository.countByUserIdAndStageAndArchivedFalse(userId, ApplicationStage.DRAFT)).isEqualTo(1);
         assertThat(applicationRepository.countByUserIdAndOutcomeAndArchivedFalse(userId, ApplicationOutcome.REJECTED)).isEqualTo(1);
         assertThat(applicationRepository.countWaitingOnCompany(userId)).isEqualTo(2);
         assertThat(applicationRepository.countGhosting(userId, LocalDateTime.now().minusDays(30))).isEqualTo(1);
@@ -157,6 +166,63 @@ class ApplicationRepositoryIT extends AbstractIntegrationTest {
         assertThat(applicationRepository.countPendingDmRemindersByUserId(user.getId())).isEqualTo(1);
         assertThat(applicationRepository.findUpcomingByUserId(user.getId(), LocalDateTime.now().minusHours(6)))
                 .extracting(JobApplication::getId).containsExactly(sent.getId());
+    }
+
+    @Test
+    void draftStatusFilterMatchesTheStageNotTheLegacyFlag() {
+        JobApplication draft = save(new StageState(ApplicationStage.DRAFT, null, null));
+        JobApplication inconsistentDraft = buildApp("Unconverted draft flag with date", user);
+        inconsistentDraft.setToSendLater(true);
+        inconsistentDraft.setLegacyStatus("garbage");
+        applicationRepository.saveAndFlush(inconsistentDraft);
+
+        List<JobApplication> byStatus = applicationRepository.findAll(ApplicationSpecifications.forFilter(
+                user.getId(), statusFilter("TO_SEND_LATER"), LocalDateTime.now().minusDays(30)));
+
+        assertThat(byStatus).extracting(JobApplication::getId).containsExactly(draft.getId());
+    }
+
+    @Test
+    void stageSortFollowsTheFunnelAndPutsUnconvertedRecordsLast() {
+        JobApplication offer = save(new StageState(ApplicationStage.OFFER, null, null));
+        JobApplication draft = save(new StageState(ApplicationStage.DRAFT, null, null));
+        JobApplication assessment = save(new StageState(ApplicationStage.ASSESSMENT, null, null));
+        JobApplication legacy = buildApp("Legacy", user);
+        legacy.setLegacyStatus("garbage");
+        legacy = applicationRepository.saveAndFlush(legacy);
+        JobApplication applied = save(new StageState(ApplicationStage.APPLIED, null, null));
+
+        var spec = ApplicationSpecifications.forFilter(user.getId(), statusFilter(null), LocalDateTime.now().minusDays(30));
+        Page<JobApplication> ascending = applicationRepository.findAll(
+                ApplicationSpecifications.orderedByStage(spec, true), PageRequest.of(0, 10));
+        Page<JobApplication> descending = applicationRepository.findAll(
+                ApplicationSpecifications.orderedByStage(spec, false), PageRequest.of(0, 2));
+
+        assertThat(ascending.getContent()).extracting(JobApplication::getId).containsExactly(
+                draft.getId(), applied.getId(), assessment.getId(), offer.getId(), legacy.getId());
+        assertThat(descending.getTotalElements()).isEqualTo(5);
+        assertThat(descending.getContent()).extracting(JobApplication::getId)
+                .containsExactly(legacy.getId(), offer.getId());
+    }
+
+    @Test
+    void exportGhostingFilterKeepsOnlyGhostingRecords() {
+        JobApplication stale = save(new StageState(ApplicationStage.APPLIED, null, null));
+        save(new StageState(ApplicationStage.APPLIED, null, null));
+        jdbcTemplate.update("UPDATE job_applications SET updated_at = ? WHERE id = ?",
+                LocalDateTime.now().minusDays(45), stale.getId());
+        ExportFilters ghostingOnly = new ExportFilters(List.of(), null, null, null, null, null, null, null, null,
+                List.of(), List.of(), true);
+
+        List<JobApplication> exported = applicationRepository.findAll(ApplicationSpecifications.forExport(
+                user.getId(), ghostingOnly, LocalDateTime.now().minusDays(30)));
+
+        assertThat(exported).extracting(JobApplication::getId).containsExactly(stale.getId());
+    }
+
+    private static ApplicationFilter statusFilter(String status) {
+        return new ApplicationFilter(null, status, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, false);
     }
 
     private JobApplication save(StageState state) {

@@ -45,6 +45,20 @@ class GhostingPolicyTest {
     }
 
     @Test
+    void exactlyThirtyDaysIsNotGhostingYet() {
+        JobApplication app = stale(open(WaitingOn.COMPANY), 0);
+        app.setUpdatedAt(NOW_LOCAL.minusDays(30));
+        assertThat(policy.isGhosting(app)).isFalse();
+    }
+
+    @Test
+    void oneSecondPastThirtyDaysIsGhosting() {
+        JobApplication app = stale(open(WaitingOn.COMPANY), 0);
+        app.setUpdatedAt(NOW_LOCAL.minusDays(30).minusSeconds(1));
+        assertThat(policy.isGhosting(app)).isTrue();
+    }
+
+    @Test
     void twentyNineDaysIsNotGhostingYet() {
         assertThat(policy.isGhosting(stale(open(WaitingOn.COMPANY), 29))).isFalse();
     }

@@ -31,7 +31,7 @@ public final class StageResolver {
         }
         resolved.validate();
         if (resolved.stage() != ApplicationStage.DRAFT && effectiveApplicationDate == null) {
-            throw new BadRequestException("applicationDate is required unless stage is DRAFT");
+            throw new BadRequestException(missingDateMessage(current, input, resolved));
         }
         return resolved.normalized();
     }
@@ -51,6 +51,12 @@ public final class StageResolver {
         }
         StageState mapped = LegacyStatusMapper.map(legacy, current.getStatus(), false, date)
                 .orElseThrow(() -> new BadRequestException("Status '" + legacy + "' cannot be converted; provide a stage"));
+        if (mapped.stage() == ApplicationStage.DRAFT && mapped.outcome() == null) {
+            // The backfill reads a date-less Rejected as an expired draft; a client asking for it is not that.
+            throw new BadRequestException("Status '" + legacy + "' needs an applicationDate: a draft that was never "
+                    + "sent cannot be rejected. Send applicationDate with it, or close the draft with stage DRAFT "
+                    + "and outcome WITHDREW");
+        }
         ApplicationStage currentStage = current.getStage();
         boolean currentOpenStage = currentStage != null && currentStage != ApplicationStage.DRAFT
                 && current.getOutcome() == null;
@@ -61,6 +67,22 @@ public final class StageResolver {
             return new StageState(currentStage, mapped.outcome(), null);
         }
         return mapped;
+    }
+
+    /**
+     * A record converted without a date (e.g. legacy Approved or Technical Test) fails every edit until it gets one;
+     * say that instead of pointing only at the field.
+     */
+    private static String missingDateMessage(JobApplication current, StageInput input, StageState resolved) {
+        boolean keepsStoredStage = !input.stageProvided() && !input.legacyProvided()
+                || current.getStage() == resolved.stage();
+        if (keepsStoredStage && current.getStage() != null && current.getStage() != ApplicationStage.DRAFT
+                && current.getApplicationDate() == null) {
+            return "This application is at stage " + current.getStage() + " but has no applicationDate stored "
+                    + "(it was converted from a legacy status without one), so every edit needs one. "
+                    + "Send applicationDate in this request, or move it back to stage DRAFT";
+        }
+        return "applicationDate is required unless stage is DRAFT";
     }
 
     private static boolean isGhosting(String legacy) {

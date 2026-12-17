@@ -451,6 +451,24 @@ consent requirements) and tool contracts, see [docs/integrations.md](docs/integr
 
 ## MCP Server (Model Context Protocol)
 
+### Job workflow skills
+
+The server bundles two Agent Skills-format Markdown workflows as MCP resources and prompts.
+Clients that only expose tools can call `Get-Workflow-Instructions` with the exact workflow name.
+
+| Workflow / prompt name | Resource | Purpose |
+|---|---|---|
+| `job-search` | `skill://applywell/job-search/SKILL.md` | Read-only discovery and verification of social-network posts |
+| `tracking-job-leads` | `skill://applywell/tracking-job-leads/SKILL.md` | Deduplication, registration, linked resumes and authorized Gmail drafts |
+
+The same bundled Markdown is returned by all three access paths. Server instructions route the
+client to the relevant workflow. These are client-orchestrated instructions, not server-executed
+agents: authenticated LinkedIn browsing requires a capable client/browser. The server retains
+its existing Streamable HTTP transport and authentication. This does not advertise the newer
+MCP Skills extension (`skills/list`, `skills/get`); ordinary MCP resources/prompts/tools are used
+for compatibility. Workflow text is not a substitute for backend authorization or validation.
+
+
 The backend exposes all core domain services as MCP tools via a **Streamable HTTP** endpoint at `POST /mcp/messages`. Any MCP-compatible AI client (Claude Desktop, Claude.ai, `mcp-cli`, etc.) can call these tools on behalf of an authenticated user.
 
 ### How authentication works

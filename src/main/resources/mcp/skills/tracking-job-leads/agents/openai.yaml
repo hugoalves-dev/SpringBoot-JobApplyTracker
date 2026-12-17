@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tracking Job Leads"
+  short_description: "Registra vagas, gera CV e prepara drafts"
+  default_prompt: "Use tracking-job-leads para registrar vagas verificadas no Applywell, gerar os curriculos vinculados e criar drafts autorizados quando a candidatura for por e-mail."
